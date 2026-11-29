@@ -12,14 +12,14 @@
   },
   "packageManager": "pnpm@10.28.0",
   "dependencies": {
-    "aws-cdk-lib": "2.276.0",
+    "aws-cdk-lib": "2.278.0",
     "constructs": "10.8.1"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
-    "aws-cdk": "2.1148.1",
+    "@types/node": "26.6.11",
+    "aws-cdk": "2.1149.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
