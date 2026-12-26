@@ -1,6 +1,7 @@
 import {
   BedrockRuntimeClient,
   ConverseCommand,
+  type ConverseCommandInput,
 } from "@aws-sdk/client-bedrock-runtime";
 import { mockClient } from "aws-sdk-client-mock";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -69,10 +70,28 @@ function toolResponse(input: unknown) {
   };
 }
 
+/** ツールを使えないモデルの答え（文章の中の JSON） */
+function textResponse(text: string) {
+  return {
+    ...toolResponse(null),
+    output: { message: { role: "assistant" as const, content: [{ text }] } },
+    stopReason: "end_turn" as const,
+  };
+}
+
 /** Bedrock の SDK が、呼ばれた中身に合わせた答えを返すようにする */
 function primeBedrock() {
   bedrockMock.reset();
   bedrockMock.on(ConverseCommand).callsFake((input) => {
+    const r = answerFor(input);
+    // ツールを渡していなければ、本物と同じように文章で返す
+    return input.toolConfig
+      ? r
+      : textResponse(
+          `\`\`\`json\n${JSON.stringify(r.output.message.content[0].toolUse.input)}\n\`\`\``,
+        );
+  });
+  function answerFor(input: ConverseCommandInput) {
     const system = input.system?.[0]?.text ?? "";
     if (system.includes("間違いを解析")) return toolResponse(analysis);
     if (system.includes("練習問題"))
@@ -86,8 +105,24 @@ function primeBedrock() {
         explanation: "分母どうしも足している",
       });
     return toolResponse({ correct: true, feedback: "せいかい" });
-  });
+  }
 }
+
+const bedrockWith = (model: string, effort: "off" | "low" | "medium" = "off") =>
+  createBedrockProvider({
+    region: "ap-northeast-1",
+    models: { analyze: model, generate: model, verify: model, grade: model },
+    reasoning: {
+      analyze: effort,
+      generate: effort,
+      verify: effort,
+      grade: effort,
+    },
+    client: new BedrockRuntimeClient({ region: "ap-northeast-1" }),
+    sleep: async () => {},
+  });
+const NOVA = "jp.amazon.nova-2-lite-v1:0";
+const QWEN = "qwen.qwen3-vl-235b-a22b";
 
 const providers: [string, () => AIProvider][] = [
   ["mock", () => createMockProvider()],
@@ -101,6 +136,8 @@ const providers: [string, () => AIProvider][] = [
         sleep: async () => {},
       }),
   ],
+  ["bedrock（Nova 2 Lite・考える）", () => bedrockWith(NOVA, "low")],
+  ["bedrock（Qwen・文章の JSON）", () => bedrockWith(QWEN)],
 ];
 
 const ctx = { requestId: "req-test" };
@@ -466,5 +503,64 @@ describe("Bedrock のそのほかの動き", () => {
     const { answer: _a, explanation: _e, ...rest } = problem;
     const r = await p.solve({ problem: rest, grade: "e5" }, ctx);
     expect(r.usage.retries).toBe(1);
+  });
+});
+
+describe("モデルごとの頼み方", () => {
+  const gradeInput = { problem, answer: "x", grade: "e5" as const };
+  const ok = { correct: true, feedback: "せいかい" };
+  const sent = () => bedrockMock.commandCalls(ConverseCommand)[0].args[0].input;
+  beforeEach(() => bedrockMock.reset());
+
+  it("Nova：ツールを必ず呼ばせる。いちばん外側は type・properties・required だけ", async () => {
+    bedrockMock.on(ConverseCommand).resolves(toolResponse(ok));
+    await bedrockWith(NOVA).gradeFreeText(gradeInput, ctx);
+    const call = sent();
+    expect(call.toolConfig?.toolChoice).toEqual({ tool: { name: "submit" } });
+    expect(call.additionalModelRequestFields).toBeUndefined();
+    expect(call.inferenceConfig?.maxTokens).toBe(300);
+    const json = call.toolConfig?.tools?.[0].toolSpec?.inputSchema?.json;
+    expect(Object.keys(json as object).sort()).toEqual([
+      "properties",
+      "required",
+      "type",
+    ]);
+  });
+
+  it("Nova で考えさせる：考える量を渡し、その分だけ出力の上限を増やす。文章で返っても読む", async () => {
+    bedrockMock
+      .on(ConverseCommand)
+      .resolves(textResponse(`答えです。${JSON.stringify(ok)}`));
+    const r = await bedrockWith(NOVA, "medium").gradeFreeText(gradeInput, ctx);
+    expect(r.value).toEqual(ok);
+    const call = sent();
+    expect(call.toolConfig?.toolChoice).toEqual({ auto: {} });
+    expect(call.additionalModelRequestFields).toEqual({
+      reasoningConfig: { type: "enabled", maxReasoningEffort: "medium" },
+    });
+    expect(call.inferenceConfig?.maxTokens).toBe(10_300);
+  });
+
+  it("Qwen：ツールを渡さず、JSON の形を文で伝える。壊れた JSON はやり直す", async () => {
+    bedrockMock
+      .on(ConverseCommand)
+      .resolvesOnce(textResponse('{"correct": tr}'))
+      .resolves(textResponse(JSON.stringify(ok)));
+    const r = await bedrockWith(QWEN).gradeFreeText(gradeInput, ctx);
+    expect(r.value).toEqual(ok);
+    expect(r.usage.retries).toBe(1);
+    const call = sent();
+    expect(call.toolConfig).toBeUndefined();
+    expect(call.system?.[0].text).toContain('"feedback"');
+  });
+
+  it("途中で切れたときは、そのことがわかるエラーにする", async () => {
+    bedrockMock.on(ConverseCommand).resolves({
+      ...textResponse('{"correct": true, "feed'),
+      stopReason: "max_tokens",
+    });
+    await expect(
+      bedrockWith(QWEN).gradeFreeText(gradeInput, ctx),
+    ).rejects.toThrow(/途中で切れました/);
   });
 });

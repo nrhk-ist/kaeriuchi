@@ -1,5 +1,5 @@
 import "server-only";
-import { bedrockModels, type Config } from "@/server/config";
+import { bedrockModels, bedrockReasoning, type Config } from "@/server/config";
 import type { AIProvider } from "./provider";
 import {
   type AccountStatus,
@@ -32,6 +32,7 @@ export function getProvider(config: Config): AIProvider {
         region: config.AWS_REGION,
         profile: config.AWS_PROFILE,
         models: bedrockModels(config),
+        reasoning: bedrockReasoning(config),
       });
       break;
     default:

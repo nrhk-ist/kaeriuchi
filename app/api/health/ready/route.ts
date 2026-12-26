@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { loggingWarnings } from "@/server/ai/providers/bedrock/account";
 import { getAccountStatus } from "@/server/ai/registry";
-import { bedrockModels, getConfig } from "@/server/config";
+import { bedrockModels, bedrockReasoning, getConfig } from "@/server/config";
 
 /**
  * GET /api/health/ready
@@ -24,6 +24,7 @@ export async function GET() {
       profile: config.AWS_PROFILE ?? "(既定)",
       region: config.AWS_REGION,
       models: bedrockModels(config),
+      reasoning: bedrockReasoning(config),
       accountLast4: status?.accountLast4,
       invocationLogging: status?.logging,
     };

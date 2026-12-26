@@ -938,6 +938,22 @@ exports[`β版の構成 > スナップショット：app 1`] = `
                 "Name": "BEDROCK_MODEL_GRADE",
                 "Value": "anthropic.claude-haiku-test-v1:0",
               },
+              {
+                "Name": "BEDROCK_REASONING_ANALYZE",
+                "Value": "off",
+              },
+              {
+                "Name": "BEDROCK_REASONING_GENERATE",
+                "Value": "off",
+              },
+              {
+                "Name": "BEDROCK_REASONING_VERIFY",
+                "Value": "off",
+              },
+              {
+                "Name": "BEDROCK_REASONING_GRADE",
+                "Value": "off",
+              },
             ],
             "Essential": true,
             "HealthCheck": {
@@ -1164,7 +1180,7 @@ exports[`β版の構成 > スナップショット：app 1`] = `
           ],
           "Version": "2012-10-17",
         },
-        "Description": "kaeriuchi app: Bedrock (Tokyo models) and SES only",
+        "Description": "kaeriuchi app: Bedrock (Japan only) and SES only",
         "Tags": [
           {
             "Key": "app",

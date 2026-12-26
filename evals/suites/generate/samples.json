@@ -21,6 +21,111 @@
         "piiDetected": false,
         "gradingMarksFound": true
       }
+    },
+    {
+      "id": "math-speed-01",
+      "grade": "e6",
+      "mode": "first",
+      "analysis": {
+        "subject": "math",
+        "unit": "速さ",
+        "question": "180km の道のりを、時速 45km で走ると何時間かかりますか。",
+        "childAnswer": "135時間",
+        "correctAnswer": "4時間",
+        "mistakeTypeId": "math.speed.relation",
+        "explanation": "道のりから速さをひいてしまっている",
+        "confidence": {
+          "question": 0.95,
+          "childAnswer": 0.95,
+          "correctAnswer": 0.95
+        },
+        "piiDetected": false,
+        "gradingMarksFound": true
+      }
+    },
+    {
+      "id": "math-equation-01",
+      "grade": "j1",
+      "mode": "first",
+      "analysis": {
+        "subject": "math",
+        "unit": "一次方程式",
+        "question": "方程式 3x - 5 = x + 7 を解きなさい。",
+        "childAnswer": "x = 1",
+        "correctAnswer": "x = 6",
+        "mistakeTypeId": "math.equation.transpose",
+        "explanation": "移項するときに符号を変えていない",
+        "confidence": {
+          "question": 0.95,
+          "childAnswer": 0.95,
+          "correctAnswer": 0.95
+        },
+        "piiDetected": false,
+        "gradingMarksFound": true
+      }
+    },
+    {
+      "id": "english-third-person-01",
+      "grade": "j1",
+      "mode": "first",
+      "analysis": {
+        "subject": "english",
+        "unit": "三人称単数現在",
+        "question": "He (　) to school every day. （go を正しい形にしなさい）",
+        "childAnswer": "go",
+        "correctAnswer": "goes",
+        "mistakeTypeId": "english.verb.third-person-s",
+        "explanation": "主語が三人称単数なのに s を付けていない",
+        "confidence": {
+          "question": 0.95,
+          "childAnswer": 0.95,
+          "correctAnswer": 0.95
+        },
+        "piiDetected": false,
+        "gradingMarksFound": true
+      }
+    },
+    {
+      "id": "japanese-kanji-01",
+      "grade": "e4",
+      "mode": "first",
+      "analysis": {
+        "subject": "japanese",
+        "unit": "漢字の読み",
+        "question": "「植物」の読みを書きましょう。",
+        "childAnswer": "しょくぶち",
+        "correctAnswer": "しょくぶつ",
+        "mistakeTypeId": "japanese.kanji.reading",
+        "explanation": "「物」の読みをまちがえている",
+        "confidence": {
+          "question": 0.95,
+          "childAnswer": 0.95,
+          "correctAnswer": 0.95
+        },
+        "piiDetected": false,
+        "gradingMarksFound": true
+      }
+    },
+    {
+      "id": "science-term-01",
+      "grade": "e6",
+      "mode": "first",
+      "analysis": {
+        "subject": "science",
+        "unit": "植物のはたらき",
+        "question": "植物が日光を受けてでんぷんをつくるはたらきを何といいますか。",
+        "childAnswer": "呼吸",
+        "correctAnswer": "光合成",
+        "mistakeTypeId": "science.term.confusion",
+        "explanation": "呼吸と光合成を取り違えている",
+        "confidence": {
+          "question": 0.95,
+          "childAnswer": 0.95,
+          "correctAnswer": 0.95
+        },
+        "piiDetected": false,
+        "gradingMarksFound": true
+      }
     }
   ]
 }

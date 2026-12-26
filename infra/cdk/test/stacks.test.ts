@@ -40,7 +40,7 @@ function build(overrides: Partial<EnvConfig> = {}) {
 }
 
 describe("設定", () => {
-  it("足りない値があれば止める。違うアカウント・リージョンをまたぐモデルは使わない", () => {
+  it("足りない値があれば止める。違うアカウント・国外で処理されるモデルは使わない", () => {
     expect(() => betaConfigFromEnv({})).toThrow(/BEDROCK_MODEL_ANALYZE/);
     expect(() =>
       betaConfigFromEnv({ ...env, CDK_DEFAULT_ACCOUNT: "999999999999" }),
@@ -50,7 +50,13 @@ describe("設定", () => {
     ).toThrow(/12けた/);
     expect(() =>
       betaConfigFromEnv({ ...env, BEDROCK_MODEL_GRADE: "apac.anthropic.x" }),
-    ).toThrow(/リージョンをまたぐ/);
+    ).toThrow(/国外/);
+    expect(() =>
+      betaConfigFromEnv({ ...env, BEDROCK_REASONING_GRADE: "low" }),
+    ).toThrow(/Nova 2/);
+    expect(() =>
+      betaConfigFromEnv({ ...env, BEDROCK_REASONING_GRADE: "high" }),
+    ).toThrow(/off・low・medium/);
     expect(() =>
       betaConfigFromEnv({ ...env, KAERIUCHI_DOMAIN: "not a domain" }),
     ).toThrow(/形/);
@@ -171,6 +177,44 @@ describe("β版の構成", () => {
       expect((d.Secrets ?? []).map((s) => s.Name)).not.toContain(
         "DATABASE_ADMIN_PASSWORD",
       );
+  });
+
+  it("jp. のモデルは、プロファイルと、それを通した東京・大阪のモデルだけを許可する", () => {
+    const nova = "jp.amazon.nova-2-lite-v1:0";
+    const profile = `arn:aws:bedrock:ap-northeast-1:123456789012:inference-profile/${nova}`;
+    const { t: jp } = build({
+      bedrockModels: {
+        analyze: nova,
+        generate: nova,
+        verify: "qwen.qwen3-vl-235b-a22b",
+        grade: nova,
+      },
+    });
+    jp.app.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: "InvokeKaeriuchiModelsInTokyoOnly",
+            Resource:
+              "arn:aws:bedrock:ap-northeast-1::foundation-model/qwen.qwen3-vl-235b-a22b",
+          }),
+          Match.objectLike({
+            Sid: "InvokeKaeriuchiJapanProfiles",
+            Resource: profile,
+          }),
+          Match.objectLike({
+            Sid: "InvokeKaeriuchiModelsThroughJapanProfiles",
+            Resource: [
+              "arn:aws:bedrock:ap-northeast-1::foundation-model/amazon.nova-2-lite-v1:0",
+              "arn:aws:bedrock:ap-northeast-3::foundation-model/amazon.nova-2-lite-v1:0",
+            ],
+            Condition: {
+              StringEquals: { "bedrock:InferenceProfileArn": [profile] },
+            },
+          }),
+        ]),
+      },
+    });
   });
 
   it("アプリの権限は、東京の決まったモデルの Bedrock と、この送信元の SES だけ", () => {

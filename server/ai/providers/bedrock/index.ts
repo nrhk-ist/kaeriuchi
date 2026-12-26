@@ -3,11 +3,12 @@ import {
   BedrockRuntimeClient,
   type ContentBlock,
   ConverseCommand,
+  type ConverseCommandInput,
   type ConverseCommandOutput,
 } from "@aws-sdk/client-bedrock-runtime";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { z } from "zod";
-import type { BedrockModels } from "@/server/config";
+import type { BedrockModels, ReasoningEffort } from "@/server/config";
 import {
   analyzePrompt,
   classifyPrompt,
@@ -31,7 +32,7 @@ import {
 } from "../../schemas";
 
 /**
- * Amazon Bedrock（Claude）のプロバイダー。
+ * Amazon Bedrock のプロバイダー（Nova・Claude・Qwen など。モデルは設定で決める）。
  * AWS の SDK を使ってよいのは、このディレクトリの中だけ（U2-PORT-1）。
  * 認証情報は AWS の標準の仕組み（AWS_PROFILE、SSO、実行環境のロール）から読む（U2-SEC-1）。
  */
@@ -43,6 +44,77 @@ const MAX_TOKENS: Record<AiRole, number> = {
   verify: 300,
   grade: 300,
 };
+
+/** 考える分のトークン（出力の上限に含まれるため、足しておく） */
+const REASONING_TOKENS: Record<ReasoningEffort, number> = {
+  off: 0,
+  low: 4000,
+  medium: 10_000,
+};
+
+/**
+ * 決まったツールを必ず呼ばせる指定（toolChoice）が使えるモデル。
+ * ほか（Qwen など）には、JSON の形を文で伝え、文章で返った JSON を読む。
+ */
+const TOOL_MODEL = /(^|\.)(anthropic\.claude|amazon\.nova)-/;
+
+/**
+ * 渡す JSON の形。Nova は、いちばん外側に type・properties・required しか置けない
+ * （AWS の Nova のガイド「Defining a tool」）。ほかのモデルでも、これで足りる。
+ */
+function inputSchemaOf(schema: z.ZodType) {
+  const { type, properties, required } = z.toJSONSchema(schema, {
+    target: "draft-7",
+  });
+  return { type, properties, required };
+}
+
+/** 文章で返った答えから、JSON を取り出す（前後の説明や ``` は捨てる） */
+function jsonIn(text: string): unknown {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end < start) return undefined;
+  try {
+    return JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return undefined;
+  }
+}
+
+/** モデルに合わせた、答えの形の頼み方 */
+function outputRequest(
+  modelId: string,
+  schema: z.ZodType,
+  effort: ReasoningEffort,
+): { rule?: string } & Pick<
+  ConverseCommandInput,
+  "toolConfig" | "additionalModelRequestFields"
+> {
+  const json = inputSchemaOf(schema);
+  if (!TOOL_MODEL.test(modelId))
+    return {
+      rule: `ツールは使えません。代わりに、次の JSON Schema に合う JSON を1つだけ、文章で返してください。説明や \`\`\` は付けないでください。\n${JSON.stringify(json)}`,
+    };
+  const tools = [
+    {
+      toolSpec: {
+        name: "submit",
+        description: "結果を返す",
+        inputSchema: { json: json as never },
+      },
+    },
+  ];
+  if (effort === "off")
+    return { toolConfig: { tools, toolChoice: { tool: { name: "submit" } } } };
+  // 考えさせるときに必ずツールを呼ばせてよいかは、AWS の資料に書かれていない。
+  // 任せる形（auto）にして、文章で返ったときも読む
+  return {
+    toolConfig: { tools, toolChoice: { auto: {} } },
+    additionalModelRequestFields: {
+      reasoningConfig: { type: "enabled", maxReasoningEffort: effort },
+    },
+  };
+}
 
 /** 役割ごとに使うモデルの設定。間違いのタイプの判定は、解析と同じモデルを使う */
 const MODEL_OF: Record<AiRole, keyof BedrockModels> = {
@@ -73,6 +145,8 @@ export interface BedrockProviderOptions {
   region: string;
   profile?: string;
   models: BedrockModels;
+  /** 答える前に考える量（Nova 2 だけ。書かなければ考えない） */
+  reasoning?: Record<keyof BedrockModels, ReasoningEffort>;
   /** テスト用：SDK のクライアントを差し替える */
   client?: BedrockRuntimeClient;
   /** テスト用：待ち時間を短くする */
@@ -110,6 +184,8 @@ export function createBedrockProvider(
     image?: { mime: "image/jpeg" | "image/png"; data: Uint8Array },
   ): Promise<WithUsage<z.infer<S>>> {
     const modelId = opts.models[MODEL_OF[role]];
+    const effort = opts.reasoning?.[MODEL_OF[role]] ?? "off";
+    const { rule, ...request } = outputRequest(modelId, schema, effort);
     const content: ContentBlock[] = [];
     if (image) {
       content.push({
@@ -132,25 +208,15 @@ export function createBedrockProvider(
         res = await client.send(
           new ConverseCommand({
             modelId,
-            system: [{ text: prompt.system }],
+            system: [
+              { text: rule ? `${prompt.system}\n\n${rule}` : prompt.system },
+            ],
             messages: [{ role: "user", content }],
-            inferenceConfig: { maxTokens: MAX_TOKENS[role], temperature: 0.2 },
-            toolConfig: {
-              tools: [
-                {
-                  toolSpec: {
-                    name: "submit",
-                    description: "結果を返す",
-                    inputSchema: {
-                      json: z.toJSONSchema(schema, {
-                        target: "draft-7",
-                      }) as never,
-                    },
-                  },
-                },
-              ],
-              toolChoice: { tool: { name: "submit" } },
+            inferenceConfig: {
+              maxTokens: MAX_TOKENS[role] + REASONING_TOKENS[effort],
+              temperature: 0.2,
             },
+            ...request,
             // 呼び出しの記録と、アプリのログを突き合わせるため（中身はアプリのログに出さない）
             requestMetadata: {
               requestId: ctx.requestId,
@@ -168,10 +234,13 @@ export function createBedrockProvider(
 
       inputTokens += res.usage?.inputTokens ?? 0;
       outputTokens += res.usage?.outputTokens ?? 0;
-      const toolUse = res.output?.message?.content?.find(
-        (c) => c.toolUse,
-      )?.toolUse;
-      const parsed = schema.safeParse(toolUse?.input);
+      const blocks = res.output?.message?.content ?? [];
+      const toolUse = blocks.find((c) => c.toolUse)?.toolUse;
+      const parsed = schema.safeParse(
+        toolUse
+          ? toolUse.input
+          : jsonIn(blocks.map((c) => c.text ?? "").join("")),
+      );
       if (parsed.success) {
         return {
           value: parsed.data,
@@ -184,7 +253,9 @@ export function createBedrockProvider(
         };
       }
       lastError = new InvalidOutputError(
-        `AI の出力がスキーマに合いません（${prompt.id}）`,
+        res.stopReason === "max_tokens"
+          ? `AI の出力が長すぎて、途中で切れました（${prompt.id}）`
+          : `AI の出力がスキーマに合いません（${prompt.id}）`,
       );
     }
     throw lastError;
