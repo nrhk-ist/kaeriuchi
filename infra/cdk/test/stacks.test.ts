@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
@@ -310,12 +312,59 @@ describe("β版の構成", () => {
     });
   });
 
+  it("イメージの置き場所の名前は、GitHub のデプロイ用のロールが送れる名前と同じ", () => {
+    t.repo.hasResourceProperties("AWS::ECR::Repository", {
+      RepositoryName: "kaeriuchibeta-app",
+    });
+    const role = readFileSync("../aws/github-deploy-role.yaml", "utf8");
+    expect(role).toContain(":repository/kaeriuchibeta-app\n");
+  });
+
+  it("β版のモデルの設定（beta.env）が、設定の確認を通る", () => {
+    const models = parseEnv(readFileSync("beta.env", "utf8"));
+    expect(Object.keys(models).every((k) => k.startsWith("BEDROCK_"))).toBe(
+      true,
+    );
+    expect(() => betaConfigFromEnv({ ...env, ...models })).not.toThrow();
+  });
+
   it.each(["zone", "repo", "network", "mail", "data", "app", "ops"] as const)(
     "スナップショット：%s",
     (name) => {
       expect(t[name].toJSON()).toMatchSnapshot();
     },
   );
+});
+
+describe("消すとき（KAERIUCHI_ALLOW_DESTROY）", () => {
+  const keep = { DeletionPolicy: "RetainExceptOnCreate" };
+
+  it("普段は、データベース・鍵・イメージの置き場所を消せない", () => {
+    const { t } = build();
+    t.data.hasResource("AWS::KMS::Key", keep);
+    t.repo.hasResource("AWS::ECR::Repository", keep);
+  });
+
+  it("消すときだけ、守りを外して、バックアップもスナップショットも残さない", () => {
+    const { t } = build({
+      allowDestroy: betaConfigFromEnv({
+        ...env,
+        KAERIUCHI_ALLOW_DESTROY: "true",
+      }).allowDestroy,
+    });
+    t.data.hasResource("AWS::RDS::DBInstance", {
+      DeletionPolicy: "Delete",
+      Properties: Match.objectLike({
+        DeletionProtection: false,
+        DeleteAutomatedBackups: true,
+      }),
+    });
+    t.data.hasResource("AWS::KMS::Key", { DeletionPolicy: "Delete" });
+    t.repo.hasResource("AWS::ECR::Repository", {
+      DeletionPolicy: "Delete",
+      Properties: Match.objectLike({ EmptyOnDelete: true }),
+    });
+  });
 });
 
 describe("本番の構成（出口は VPC エンドポイント・WAF・2台）", () => {

@@ -1403,6 +1403,7 @@ exports[`β版の構成 > スナップショット：data 1`] = `
         "DBSubnetGroupName": {
           "Ref": "DbSubnetGroup6F6C177A",
         },
+        "DeleteAutomatedBackups": true,
         "DeletionProtection": true,
         "EnableCloudwatchLogsExports": [
           "postgresql",
@@ -1550,7 +1551,7 @@ exports[`β版の構成 > スナップショット：data 1`] = `
       "UpdateReplacePolicy": "Delete",
     },
     "Key961B73FD": {
-      "DeletionPolicy": "Retain",
+      "DeletionPolicy": "RetainExceptOnCreate",
       "Properties": {
         "Description": "kaeriuchi: database storage",
         "EnableKeyRotation": true,
@@ -3205,8 +3206,9 @@ exports[`β版の構成 > スナップショット：repo 1`] = `
   },
   "Resources": {
     "AppF1B96344": {
-      "DeletionPolicy": "Retain",
+      "DeletionPolicy": "RetainExceptOnCreate",
       "Properties": {
+        "EmptyOnDelete": false,
         "ImageScanningConfiguration": {
           "ScanOnPush": true,
         },
@@ -3214,6 +3216,7 @@ exports[`β版の構成 > スナップショット：repo 1`] = `
         "LifecyclePolicy": {
           "LifecyclePolicyText": "{"rules":[{"rulePriority":1,"description":"古いイメージは20個まで残す","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}]}",
         },
+        "RepositoryName": "kaeriuchibeta-app",
         "Tags": [
           {
             "Key": "app",

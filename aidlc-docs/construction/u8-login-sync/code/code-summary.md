@@ -35,7 +35,7 @@
 |---|---|
 | `infra/cdk/` | Zone・Repo・Network・Mail・Data・App・Ops の7つのスタック（β版：アプリ1台・公開サブネット・WAF なし・RDS PostgreSQL 17 1台・費用の知らせ 65 USD） |
 | `infra/cdk/test/stacks.test.ts` | 構成のテスト（通信の許可・暗号化・パスワードの渡し方・権限・本番の構成）とスナップショット |
-| `scripts/deploy-beta.sh`・`docs/deploy.md` | 手元の PC からのデプロイ（アカウントの取り違えを防ぐ・コミットした版だけ・動いている版を確かめる） |
+| `.github/workflows/deploy.yml`・`scripts/deploy-beta.mjs`・`infra/aws/github-deploy-role.yaml`・`docs/deploy.md` | GitHub からのデプロイ（OIDC。マージで自動・main だけ・個人の情報は記録で伏せる） |
 | `Dockerfile` | RDS の証明書の束・移行と削除のスクリプトを入れる |
 
 ## 確かめたこと
@@ -46,7 +46,7 @@
 - 画面の大きさ：いちばん大きい `/battle` が 198.6KB（予算 200KB。残り 1.4KB）
 
 ## まだできていないこと
-- 本物の AWS へのデプロイ（あなたの PC から・`docs/deploy.md`）。東京の単価と db.t4g.micro の可否は、そのときに確かめる
+- 本物の AWS へのデプロイ（GitHub から・`docs/deploy.md`）。東京の単価と db.t4g.micro の可否は、そのときに確かめる
 - パスキーの登録とログインの実機での確認（127.0.0.1 では WebAuthn が使えない。Issue #8 に足す）
 - SES の試しの状態を外す申請、本物のメールが届くかの確認
 - 同意の文に「削除してから最長14日で完全に消える」「運営者は個人」を入れて、法律面を確かめる

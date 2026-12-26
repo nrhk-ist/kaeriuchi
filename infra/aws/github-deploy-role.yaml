@@ -1,0 +1,88 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  kaeriuchi: let GitHub Actions deploy the beta environment without stored AWS keys (OIDC).
+  Created once by the person in charge of the AWS account (docs/deploy.md).
+
+# GitHub Actions の「Deploy」だけが使えるロール（最初に1回だけ、AWS の担当が作る）。
+# アプリの構成（infra/cdk）とは分けてあるので、GitHub からのデプロイでは変えられない。
+
+Parameters:
+  CreateOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to "false" if this account already has the GitHub OIDC provider (only one is allowed).
+
+Conditions:
+  NewProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Condition: NewProvider
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: KaeriuchiBetaGitHubDeploy
+      Description: "kaeriuchi: GitHub Actions deploy (environment beta, main branch only)"
+      MaxSessionDuration: 7200
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If
+                - NewProvider
+                - !Ref GitHubOidc
+                - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Condition:
+              # 2026-07-15 より後にできたリポジトリの sub には、変わらない番号（所有者・リポジトリ）が入る。
+              # GitHub の環境「beta」で、main から動かしたときだけ使える
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:norinorinoripee@70462449/kaeriuchi@1449914372:environment:beta
+                token.actions.githubusercontent.com:ref: refs/heads/main
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # 構成を変えるのは、cdk bootstrap で作ったロールを通す
+              - Sid: UseCdkRoles
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-deploy-role-${AWS::AccountId}-ap-northeast-1
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-ap-northeast-1
+                  - !Sub arn:aws:iam::${AWS::AccountId}:role/cdk-hnb659fds-lookup-role-${AWS::AccountId}-ap-northeast-1
+              - Sid: ReadStackOutputs
+                Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Sub arn:aws:cloudformation:ap-northeast-1:${AWS::AccountId}:stack/KaeriuchiBeta-*/*
+              - Sid: LogInToEcr
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PushAppImage
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:ListImages
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !Sub arn:aws:ecr:ap-northeast-1:${AWS::AccountId}:repository/kaeriuchibeta-app
+              - Sid: WaitForService
+                Effect: Allow
+                Action: ecs:DescribeServices
+                Resource: !Sub arn:aws:ecs:ap-northeast-1:${AWS::AccountId}:service/KaeriuchiBeta-*/*

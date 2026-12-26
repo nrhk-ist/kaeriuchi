@@ -44,6 +44,8 @@ export interface EnvConfig {
   bedrockReasoning: BedrockReasoning;
   /** ECR のイメージのタグ（git のコミット） */
   imageTag: string;
+  /** 消す前だけ true。データベースなどの「消せない設定」を外す（scripts/deploy-beta.mjs の destroy） */
+  allowDestroy: boolean;
 }
 
 export const BETA_DEFAULTS = {
@@ -104,6 +106,7 @@ export function betaConfigFromEnv(
       grade: reasoningOf("grade"),
     },
     imageTag: env.KAERIUCHI_IMAGE_TAG?.trim() || "bootstrap",
+    allowDestroy: env.KAERIUCHI_ALLOW_DESTROY === "true",
   };
   // いまの認証情報（AWS_PROFILE）のアカウントが、指定したアカウントと違えば止める（社用と個人用の取り違えを防ぐ）。
   // リージョンは、どのスタックも東京に固定している

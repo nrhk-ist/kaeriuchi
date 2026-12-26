@@ -49,7 +49,7 @@
 | `Repo` | ECR（イメージを先に送れるように、ほかと分ける） |
 | `Network` | VPC（AZ は 1a・1c、公開・隔離のサブネット、NAT なし）、通信の許可。本番だけ VPC エンドポイント（6つ＋S3 のゲートウェイ） |
 | `Mail` | SES の送信元の確認（DKIM）・MAIL FROM・DMARC・送信の設定（届かないアドレスには送らない） |
-| `Data` | RDS for PostgreSQL 17（TLS だけ・KMS で暗号化・バックアップ 7日・削除保護）、パスワード（Secrets Manager） |
+| `Data` | RDS for PostgreSQL 17（TLS だけ・KMS で暗号化・バックアップ 7日・削除保護。「Destroy」で消すときだけ外す）、パスワード（Secrets Manager） |
 | `App` | ECS のクラスター・サービス・タスク、ALB（HTTPS だけ）、ACM の証明書、ALB への名前、権限、毎日の削除（EventBridge Scheduler）、WAF（本番だけ） |
 | `Ops` | Budgets（月 65 USD ≒ 1万円）、アラーム（メール） |
 
@@ -65,8 +65,8 @@
 - **調べたこと**：AWS の文書のサイトはこの作業環境から開けないため、検索で確かめた（EventBridge Scheduler の Fargate のターゲットは CDK の安定版にある、RDS の PostgreSQL は 14〜18、Budgets はドルで数える）。東京の単価と db.t4g.micro の可否は、デプロイの前に確かめる（`docs/deploy.md`）
 
 - 環境は `beta`（まず1つ）。本番は同じスタックを別の名前で作る。
-- CI では `cdk synth` とスナップショットのテストだけを動かす（AWS には触らない。CI に AWS の認証情報を置かない）。
-- **デプロイは、いつもあなたの手元の PC から行う**（2026-11-15 に決定）：`cdk deploy`（構成）と、アプリの入れ替え（イメージを ECR に送ってサービスを更新する）を、`docs/deploy.md` の手順とスクリプト（`pnpm deploy:beta`）で行う。GitHub Actions からのデプロイは作らない。この作業環境（Claude）からも AWS には触らない
+- CI では `cdk synth` とスナップショットのテストだけを動かす（AWS には触らない。CI に AWS の認証情報を置かない。デプロイは別のワークフロー）。
+- **デプロイは GitHub Actions から OIDC で行う**（2026-12-26 に決定。それまでは「手元の PC からだけ」）：`main` へのマージで自動で始まる（マージが承認。`main` にはテストに通った PR だけが入る）。AWS のロールは、このリポジトリの `main`・環境「beta」だけを信じる（`infra/aws/github-deploy-role.yaml`。担当が1回だけ作り、CDK の構成とは分ける）。手順は `docs/deploy.md`。Claude の作業環境は、これまでどおり AWS に触らない
 
 ## 3. AWS アカウントとドメイン（2026-11-15 に決定）
 
@@ -80,4 +80,4 @@
 1. Bedrock の準備（`docs/aws-account-setup.md`、U2 のまま。個人のアカウントで）
 2. サブドメインの名前を決め、`cdk deploy` のあと、表示される NS レコード4行をいまの DNS に足す
 3. SES の「試しの状態」を外す申請（数日かかることがある）
-4. CDK を初めて使うための準備（`cdk bootstrap`。手順は `docs/deploy.md` に書く）
+4. CDK の準備（`cdk bootstrap`）と、GitHub が使うロール・環境「beta」（手順は `docs/deploy.md` の 1）
