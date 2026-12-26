@@ -35,7 +35,7 @@
 |---|---|
 | `infra/cdk/` | Zone・Repo・Network・Mail・Data・App・Ops の7つのスタック（β版：アプリ1台・公開サブネット・WAF なし・RDS PostgreSQL 17 1台・費用の知らせ 65 USD） |
 | `infra/cdk/test/stacks.test.ts` | 構成のテスト（通信の許可・暗号化・パスワードの渡し方・権限・本番の構成）とスナップショット |
-| `.github/workflows/deploy.yml`・`scripts/deploy-beta.mjs`・`infra/aws/github-deploy-role.yaml`・`docs/deploy.md` | GitHub からのデプロイ（OIDC。承認・main だけ・個人の情報は記録で伏せる） |
+| `.github/workflows/deploy.yml`・`scripts/deploy-beta.mjs`・`infra/aws/github-deploy-role.yaml`・`docs/deploy.md` | GitHub からのデプロイ（OIDC。マージで自動・main だけ・個人の情報は記録で伏せる） |
 | `Dockerfile` | RDS の証明書の束・移行と削除のスクリプトを入れる |
 
 ## 確かめたこと

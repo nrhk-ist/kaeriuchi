@@ -1,5 +1,5 @@
-# β版のデプロイ（docs/deploy.md）。main にマージすると始まる。初めの1回と、やり直しは、手で始める。
-# マージで始めるのは、最初のデプロイが済んで、リポジトリの変数 DEPLOY_ON_MERGE を true にしてから。
+# β版のデプロイ（docs/deploy.md）。main にマージすると、自動で始まる。
+# AWS の準備が済むまでは、リポジトリの変数 DEPLOY_ON_MERGE（true で動く）で止めておく。
 # AWS には OIDC でログインする（鍵を GitHub に置かない）。ロールは main からの実行だけを受け付ける（infra/aws/github-deploy-role.yaml）
 name: Deploy
 
@@ -8,13 +8,7 @@ on:
     branches: [main]
     # 文書だけの変更では、デプロイしない
     paths-ignore: ["**/*.md", "docs/**", "aidlc-docs/**"]
-  workflow_dispatch:
-    inputs:
-      step:
-        description: "deploy：アプリを新しくする／zone：初めの1回だけ（サブドメインの NS を出す）"
-        type: choice
-        options: [deploy, zone]
-        default: deploy
+  workflow_dispatch: # やり直すとき用
 
 permissions: {}
 
@@ -24,8 +18,8 @@ concurrency:
 
 jobs:
   beta:
-    name: β版（${{ inputs.step || 'deploy' }}）
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.DEPLOY_ON_MERGE == 'true')
+    name: β版
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ON_MERGE == 'true'
     # アプリを動かす機械（Graviton）と同じ arm64
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 110
@@ -53,9 +47,8 @@ jobs:
           aws-region: ap-northeast-1
           mask-aws-account-id: true
       - name: デプロイ
-        run: node scripts/deploy-beta.mjs "$STEP"
+        run: node scripts/deploy-beta.mjs
         env:
-          STEP: ${{ inputs.step || 'deploy' }}
           KAERIUCHI_AWS_ACCOUNT: ${{ secrets.KAERIUCHI_AWS_ACCOUNT }}
           KAERIUCHI_DOMAIN: ${{ secrets.KAERIUCHI_DOMAIN }}
           KAERIUCHI_ALERT_EMAIL: ${{ secrets.KAERIUCHI_ALERT_EMAIL }}

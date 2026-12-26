@@ -44,7 +44,7 @@ Resources:
                 - !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
             Condition:
               # 2026-07-15 より後にできたリポジトリの sub には、変わらない番号（所有者・リポジトリ）が入る。
-              # GitHub の環境「beta」（承認が要る）で、main から動かしたときだけ使える
+              # GitHub の環境「beta」で、main から動かしたときだけ使える
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: repo:norinorinoripee@70462449/kaeriuchi@1449914372:environment:beta

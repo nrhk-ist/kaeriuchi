@@ -66,7 +66,7 @@
 
 - 環境は `beta`（まず1つ）。本番は同じスタックを別の名前で作る。
 - CI では `cdk synth` とスナップショットのテストだけを動かす（AWS には触らない。CI に AWS の認証情報を置かない。デプロイは別のワークフロー）。
-- **デプロイは GitHub Actions から OIDC で行う**（2026-12-26 に決定。それまでは「手元の PC からだけ」）：手で始め、環境「beta」の承認のあとに動く。AWS のロールは、このリポジトリの `main`・環境「beta」だけを信じる（`infra/aws/github-deploy-role.yaml`。担当が1回だけ作り、CDK の構成とは分ける）。手順は `docs/deploy.md`。Claude の作業環境は、これまでどおり AWS に触らない
+- **デプロイは GitHub Actions から OIDC で行う**（2026-12-26 に決定。それまでは「手元の PC からだけ」）：`main` へのマージで自動で始まる（マージが承認。`main` にはテストに通った PR だけが入る）。AWS のロールは、このリポジトリの `main`・環境「beta」だけを信じる（`infra/aws/github-deploy-role.yaml`。担当が1回だけ作り、CDK の構成とは分ける）。手順は `docs/deploy.md`。Claude の作業環境は、これまでどおり AWS に触らない
 
 ## 3. AWS アカウントとドメイン（2026-11-15 に決定）
 

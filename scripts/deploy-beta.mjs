@@ -1,8 +1,8 @@
 /**
  * β版のデプロイ（infrastructure-design.md §2・docs/deploy.md）。
  * GitHub Actions の「Deploy」（.github/workflows/deploy.yml）から動かす。AWS には OIDC でログイン済み。
- *   node scripts/deploy-beta.mjs zone   … 初めの1回：サブドメインのホストゾーンだけを作り、NS レコードを出す
- *   node scripts/deploy-beta.mjs deploy … イメージを作って送り、構成とアプリを新しくする
+ * 初めの1回は、サブドメインのホストゾーンだけを作り、DNS に足す NS レコードを出して止まる。
+ * NS が反映されたあとは、イメージを作って送り、構成とアプリを新しくする。
  * リポジトリは公開で、実行の記録も誰でも読める。アカウントの番号・ドメインなどは、出す前に伏せる。
  */
 import { spawn } from "node:child_process";
@@ -80,7 +80,7 @@ const cdkDeploy = (...stacks) =>
     [
       "deploy",
       ...stacks.map((s) => `${NAME}-${s}`),
-      // 続けるかは、GitHub の環境「beta」の承認で決める（ここでは聞けない）
+      // 続けるかは、PR のマージで決めてある（ここでは聞けない）
       "--require-approval",
       "never",
       "--progress",
@@ -104,14 +104,6 @@ const nameServers = async () =>
     .map((s) => s.replace(/\.$/, "").toLowerCase())
     .sort();
 
-async function deployZone() {
-  await cdkDeploy("Zone");
-  say(
-    "\nいまの DNS に、かえりうち用のサブドメインの NS レコードとして足す4行：",
-  );
-  say((await nameServers()).join("\n"));
-}
-
 async function deployApp(domain) {
   const tag = await run("git", ["rev-parse", "--short=12", "HEAD"], {
     capture: true,
@@ -119,13 +111,14 @@ async function deployApp(domain) {
   env.KAERIUCHI_IMAGE_TAG = tag;
 
   // NS が反映されていないと、証明書の確認が終わらず、デプロイが止まったままになる
+  await cdkDeploy("Zone");
   const wanted = await nameServers();
   const found = (await resolveNs(domain).catch(() => [])).map((s) =>
     s.toLowerCase(),
   );
   if (!wanted.every((ns) => found.includes(ns)))
     fail(
-      `NS レコードが、まだ反映されていません。いまの DNS に次の4行があるか確かめて、時間をおいてください：\n${wanted.join("\n")}`,
+      `次の4行を、いまの DNS に、かえりうち用のサブドメインの NS レコードとして足してください。\n足してあるなら、反映されるまで待ってから、もう一度動かしてください：\n${wanted.join("\n")}`,
     );
 
   // 1. イメージの置き場所
@@ -133,7 +126,7 @@ async function deployApp(domain) {
   // 2. イメージ（同じコミットのものがあれば作らない）
   await pushImage(await output("Repo", "RepositoryUri"), tag);
   // 3. 構成とアプリ
-  await cdkDeploy("Zone", "Repo", "Network", "Mail", "Data", "App", "Ops");
+  await cdkDeploy("Repo", "Network", "Mail", "Data", "App", "Ops");
   // 4. 新しい版が動いているかを確かめる
   await aws(
     "ecs",
@@ -188,9 +181,6 @@ async function pushImage(repository, tag) {
 }
 
 try {
-  const step = process.argv[2];
-  if (!["zone", "deploy"].includes(step))
-    fail(`知らない手順です：${step}（zone・deploy のどちらか）`);
   const missing = PRIVATE.filter((key) => !env[key]?.trim());
   if (missing.length > 0)
     fail(
@@ -209,8 +199,7 @@ try {
   env.CDK_DEFAULT_ACCOUNT = account;
   env.CDK_DEFAULT_REGION = REGION;
 
-  if (step === "zone") await deployZone();
-  else await deployApp(env.KAERIUCHI_DOMAIN.trim().toLowerCase());
+  await deployApp(env.KAERIUCHI_DOMAIN.trim().toLowerCase());
 } catch (e) {
   console.error(
     redact(`\n${e instanceof DeployError ? e.message : (e?.stack ?? e)}`),

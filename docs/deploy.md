@@ -7,18 +7,22 @@
 
 ## 守り
 
-- 環境「beta」の**承認があるまで動かない**。承認の前は、秘密の設定も読めない
+- **`main` へのマージが、デプロイの承認になる**。`main` には、テストに全部通った PR だけが入る（直接は入れられない）
 - `main` からの実行だけが AWS に入れる（GitHub の環境と、AWS のロールの両方で確かめる）
 - リポジトリは公開なので、**実行の記録は誰でも読める**。アカウントの番号・ドメイン・メールアドレス・名前は、秘密の設定に入れ、記録でも伏せる
-- 承認すると、`main` のコードが AWS の構成を変えられる（`cdk bootstrap` のロールは強い権限を持つ）。**何が変わるかを、マージの前の PR で確かめる**（構成の変わり目は `infra/cdk/test/__snapshots__` に出る）
+- マージすると、`main` のコードが AWS の構成を変えられる（`cdk bootstrap` のロールは強い権限を持つ）。**何が変わるかを、マージの前の PR で確かめる**（構成の変わり目は `infra/cdk/test/__snapshots__` に出る）
 
 ## 1. 最初の準備（AWS とリポジトリの担当が、1回だけ）
 
 PC に要るもの：GitHub CLI（`gh`。リポジトリの管理者でログイン）・AWS CLI v2・Node.js。
 
-### 1-1. GitHub の環境「beta」を作る（承認する人と、main だけの制限）
+### 1-1. GitHub の守りを作る（`main` は PR だけ・環境「beta」は `main` だけ）
 
 **AWS のロールより先に作ります。**
+
+```bash
+gh api -X POST repos/norinorinoripee/kaeriuchi/rulesets --input infra/github/ruleset-main.json
+```
 
 ```bash
 gh api -X PUT repos/norinorinoripee/kaeriuchi/environments/beta --input infra/github/environment-beta.json
@@ -69,17 +73,29 @@ aws cloudformation deploy --stack-name KaeriuchiGitHubDeploy --template-file inf
 
 「Provider … already exists」と出たら、このアカウントには GitHub のログインの設定がもうあります。失敗したスタックを消してから、最後に `--parameter-overrides CreateOidcProvider=false` を付けて、もう一度動かします。
 
+### 1-5. デプロイを始める
+
+マージのたびに動くようにして、1回目を動かします。
+
+```bash
+gh variable set DEPLOY_ON_MERGE --body true --repo norinorinoripee/kaeriuchi
+```
+
+```bash
+gh workflow run deploy.yml --ref main --repo norinorinoripee/kaeriuchi
+```
+
 Bedrock の準備（モデルを1回呼び出す・データの保持・呼び出しの記録）は `docs/aws-account-setup.md` の 1・2 にあります。
 
 ## 2. 初めての1回だけ
 
 ### 2-1. サブドメインを Route 53 に任せる
 
-GitHub の「Actions」→「Deploy」→「Run workflow」で `zone` を選んで動かし、承認します。
+1回目のデプロイは、サブドメインの置き場所（月 約80円）だけを作り、NS レコード（4行）を出して止まります（失敗の印が付きますが、正しい動きです）。
 
-最後に出る NS レコード（4行）を、いまお使いの DNS（ドメインを取ったところ）に、**かえりうち用のサブドメインの NS レコード**として足します。ドメイン本体のレコード（メールなど）は変えません。
+出た4行を、いまお使いの DNS（ドメインを取ったところ）に、**かえりうち用のサブドメインの NS レコード**として足します。ドメイン本体のレコード（メールなど）は変えません。
 
-反映に数分〜数時間かかることがあります。反映される前にデプロイ（3）を始めても、気づいて、先に進まずに止まります。
+反映（数分〜数時間）のあとに、もう一度動かすと、最後まで進みます。
 
 ### 2-2. SES の「試しの状態」を外す申請
 
@@ -88,13 +104,7 @@ SES のコンソール（東京リージョン）→「アカウントダッシ�
 
 ## 3. デプロイ（毎回）
 
-**PR を `main` にマージすると、自動で始まります**（文書だけの変更では始まりません）。やり直すときは「Actions」→「Deploy」→「Run workflow」で `deploy` を選びます。
-
-初めの1回だけは、手で始めます。うまくいったら、次でマージのたびに動くようにします。
-
-```bash
-gh variable set DEPLOY_ON_MERGE --body true --repo norinorinoripee/kaeriuchi
-```
+**PR を `main` にマージすると、自動で始まります。** ボタンも承認も要りません。文書だけの変更では始まりません。失敗したときは、「Actions」の「Deploy」からやり直せます。
 
 進む順番は次のとおりです。
 
