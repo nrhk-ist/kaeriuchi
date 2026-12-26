@@ -124,6 +124,8 @@ describe("Bedrock の設定（BR-U2-2）", () => {
     "apac.anthropic.claude-x",
     "global.amazon.nova-2-lite-v1:0",
     "us.amazon.nova-2-lite-v1:0",
+    "in.anthropic.claude-haiku-5-5",
+    "global.anthropic.claude-sonnet-5-6",
   ])("国外で処理されることがある %s は使わない", (id) => {
     expect(() => parseConfig({ ...models, BEDROCK_MODEL_ANALYZE: id })).toThrow(
       /国外/,
@@ -136,25 +138,25 @@ describe("Bedrock の設定（BR-U2-2）", () => {
     expect(bedrockModels(c).analyze).toBe(id);
   });
 
-  it("考える量は Nova 2 だけに付けられる。書かなければ考えない。high は使わない", () => {
-    const nova = {
+  it("モデル ID だけを書き換えて替えられる：考える量は、使えないモデルでは off になる。high は使わない", () => {
+    const env = {
       ...models,
       BEDROCK_MODEL_GENERATE: "jp.amazon.nova-2-lite-v1:0",
+      BEDROCK_REASONING_GENERATE: "low",
+      BEDROCK_REASONING_GRADE: "",
     };
-    expect(
-      bedrockReasoning(
-        parseConfig({
-          ...nova,
-          BEDROCK_REASONING_GENERATE: "low",
-          BEDROCK_REASONING_GRADE: "",
-        }),
-      ),
-    ).toEqual({ analyze: "off", generate: "low", verify: "off", grade: "off" });
+    const generate = (id: string) =>
+      bedrockReasoning(parseConfig({ ...env, BEDROCK_MODEL_GENERATE: id }));
+    expect(generate(env.BEDROCK_MODEL_GENERATE)).toEqual({
+      analyze: "off",
+      generate: "low",
+      verify: "off",
+      grade: "off",
+    });
+    expect(generate("jp.anthropic.claude-sonnet-5-5").generate).toBe("low");
+    expect(generate("qwen.qwen3-vl-235b-a22b").generate).toBe("off");
     expect(() =>
-      parseConfig({ ...nova, BEDROCK_REASONING_VERIFY: "low" }),
-    ).toThrow(/BEDROCK_REASONING_VERIFY/);
-    expect(() =>
-      parseConfig({ ...nova, BEDROCK_REASONING_GENERATE: "high" }),
+      parseConfig({ ...env, BEDROCK_REASONING_GENERATE: "high" }),
     ).toThrow();
   });
 

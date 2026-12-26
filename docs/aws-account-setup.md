@@ -78,7 +78,7 @@ aws sso login --profile company
 cp .env.company.example .env.local
 ```
 
-個人用のアカウントなら `.env.personal.example` をコピーします（1 の表のモデル ID が入っています）。`BEDROCK_REASONING_*` は、答える前に考える量です（Nova 2 だけ。`low`・`medium` にすると正確になりますが、時間と費用が増えます）。`.env.local` はリポジトリに入りません。
+個人用のアカウントなら `.env.personal.example` をコピーします（1 の表のモデル ID が入っています）。`BEDROCK_REASONING_*` は、答える前に考える量です（`low`・`medium` にすると正確になりますが、時間と費用が増えます）。使えるのは Nova 2 と、いまの Claude（4.6 から）で、ほかのモデルでは無視されます。`.env.local` はリポジトリに入りません。
 
 ## 6. つながり先を確かめる
 
@@ -131,6 +131,25 @@ pnpm eval --provider bedrock --suite generate --model jp.amazon.nova-2-lite-v1:0
 ```
 
 結果は `evals/reports/` に出ます（どのモデルで動かしたかも入ります）。プロンプトやモデルを変えたときは、結果を PR に貼ってください。1件あたりの費用の目標は 10円以内です。
+
+## モデルを替えるとき（Claude が使えるようになったときなど）
+
+**書き換えるのは `BEDROCK_MODEL_*` のモデル ID だけ**です。モデルごとの頼み方の違い（`server/ai/models.ts`）と AWS の権限（CDK）は、ID から自動で決まります。`BEDROCK_REASONING_*` はそのままで動きます。
+
+| モデル | ID（2026-12-26 に AWS の資料で確認） |
+|---|---|
+| Claude Haiku 5.5 | `jp.anthropic.claude-haiku-5-5` |
+| Claude Sonnet 5.5 | `jp.anthropic.claude-sonnet-5-5` |
+
+1. プレイグラウンドで1回話しかけて、使えることを確かめる
+2. 上の 7 のコマンドに `--model <新しい ID>` を付けて、評価する
+3. よければ `.env.local` と、デプロイのときの `BEDROCK_MODEL_*` を書き換えて、デプロイし直す
+
+- `jp.` の付いた ID を使う。付いていない Claude の ID は、東京からは呼べない
+- Claude Sonnet 5.6 は、東京からは `global.`（国外で処理されることがある）しかないので使えない。`jp.` が出れば、ID だけで替えられる
+- いまの Claude は、考えるのを止められないものがあるので、`off` でも少しだけ考える（`low` と同じ）。その分の費用がかかる
+- 自分の PC から評価するとき、`infra/aws/iam-policy-bedrock.json` の権限を使っているなら、その中のモデル ID も書き換える
+- 費用の目安は `server/ai/pricing.json` にある。新しいモデルは、AWS の料金のページの単価に直す（なければ費用が出ないだけで、動きは変わらない）
 
 ## アカウントを移すとき（社用 → 個人用）
 

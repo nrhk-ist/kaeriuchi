@@ -9,6 +9,7 @@ import {
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { z } from "zod";
 import type { BedrockModels, ReasoningEffort } from "@/server/config";
+import { familyOf } from "../../models";
 import {
   analyzePrompt,
   classifyPrompt,
@@ -53,12 +54,6 @@ const REASONING_TOKENS: Record<ReasoningEffort, number> = {
 };
 
 /**
- * 決まったツールを必ず呼ばせる指定（toolChoice）が使えるモデル。
- * ほか（Qwen など）には、JSON の形を文で伝え、文章で返った JSON を読む。
- */
-const TOOL_MODEL = /(^|\.)(anthropic\.claude|amazon\.nova)-/;
-
-/**
  * 渡す JSON の形。Nova は、いちばん外側に type・properties・required しか置けない
  * （AWS の Nova のガイド「Defining a tool」）。ほかのモデルでも、これで足りる。
  */
@@ -81,20 +76,19 @@ function jsonIn(text: string): unknown {
   }
 }
 
-/** モデルに合わせた、答えの形の頼み方 */
-function outputRequest(
+type ModelRequest = Pick<
+  ConverseCommandInput,
+  "toolConfig" | "additionalModelRequestFields" | "inferenceConfig"
+>;
+
+/** モデルに合わせた頼み方（答えの形・考える量・出力の上限）。違いは models.ts の分け方で決まる */
+function requestFor(
   modelId: string,
   schema: z.ZodType,
   effort: ReasoningEffort,
-): { rule?: string } & Pick<
-  ConverseCommandInput,
-  "toolConfig" | "additionalModelRequestFields"
-> {
+  answerTokens: number,
+): { rule?: string; request: ModelRequest } {
   const json = inputSchemaOf(schema);
-  if (!TOOL_MODEL.test(modelId))
-    return {
-      rule: `ツールは使えません。代わりに、次の JSON Schema に合う JSON を1つだけ、文章で返してください。説明や \`\`\` は付けないでください。\n${JSON.stringify(json)}`,
-    };
   const tools = [
     {
       toolSpec: {
@@ -104,16 +98,53 @@ function outputRequest(
       },
     },
   ];
-  if (effort === "off")
-    return { toolConfig: { tools, toolChoice: { tool: { name: "submit" } } } };
-  // 考えさせるときに必ずツールを呼ばせてよいかは、AWS の資料に書かれていない。
-  // 任せる形（auto）にして、文章で返ったときも読む
-  return {
-    toolConfig: { tools, toolChoice: { auto: {} } },
-    additionalModelRequestFields: {
-      reasoningConfig: { type: "enabled", maxReasoningEffort: effort },
-    },
+  const inferenceConfig = { maxTokens: answerTokens, temperature: 0.2 };
+  const forced = {
+    inferenceConfig,
+    toolConfig: { tools, toolChoice: { tool: { name: "submit" } } },
   };
+  switch (familyOf(modelId)) {
+    case "text":
+      return {
+        rule: `ツールは使えません。代わりに、次の JSON Schema に合う JSON を1つだけ、文章で返してください。説明や \`\`\` は付けないでください。\n${JSON.stringify(json)}`,
+        request: { inferenceConfig },
+      };
+    case "tool":
+      return { request: forced };
+    case "nova-2":
+      if (effort === "off") return { request: forced };
+      // 考えさせるときに必ずツールを呼ばせてよいかは、AWS の資料に書かれていない。
+      // 任せる形（auto）にして、文章で返ったときも読む
+      return {
+        request: {
+          inferenceConfig: {
+            ...inferenceConfig,
+            maxTokens: answerTokens + REASONING_TOKENS[effort],
+          },
+          toolConfig: { tools, toolChoice: { auto: {} } },
+          additionalModelRequestFields: {
+            reasoningConfig: { type: "enabled", maxReasoningEffort: effort },
+          },
+        },
+      };
+    case "claude": {
+      // 考えるのを止められないモデルがあるため、off は、いちばん少ない low にする
+      const claudeEffort = effort === "off" ? "low" : effort;
+      return {
+        rule: "結果は、必ず submit ツールを1回だけ呼んで返してください。",
+        request: {
+          inferenceConfig: {
+            maxTokens: answerTokens + REASONING_TOKENS[claudeEffort],
+          },
+          toolConfig: { tools, toolChoice: { auto: {} } },
+          additionalModelRequestFields: {
+            thinking: { type: "adaptive" },
+            output_config: { effort: claudeEffort },
+          },
+        },
+      };
+    }
+  }
 }
 
 /** 役割ごとに使うモデルの設定。間違いのタイプの判定は、解析と同じモデルを使う */
@@ -145,7 +176,7 @@ export interface BedrockProviderOptions {
   region: string;
   profile?: string;
   models: BedrockModels;
-  /** 答える前に考える量（Nova 2 だけ。書かなければ考えない） */
+  /** 答える前に考える量（書かなければ off。使えないモデルでは無視する） */
   reasoning?: Record<keyof BedrockModels, ReasoningEffort>;
   /** テスト用：SDK のクライアントを差し替える */
   client?: BedrockRuntimeClient;
@@ -185,7 +216,12 @@ export function createBedrockProvider(
   ): Promise<WithUsage<z.infer<S>>> {
     const modelId = opts.models[MODEL_OF[role]];
     const effort = opts.reasoning?.[MODEL_OF[role]] ?? "off";
-    const { rule, ...request } = outputRequest(modelId, schema, effort);
+    const { rule, request } = requestFor(
+      modelId,
+      schema,
+      effort,
+      MAX_TOKENS[role],
+    );
     const content: ContentBlock[] = [];
     if (image) {
       content.push({
@@ -212,10 +248,6 @@ export function createBedrockProvider(
               { text: rule ? `${prompt.system}\n\n${rule}` : prompt.system },
             ],
             messages: [{ role: "user", content }],
-            inferenceConfig: {
-              maxTokens: MAX_TOKENS[role] + REASONING_TOKENS[effort],
-              temperature: 0.2,
-            },
             ...request,
             // 呼び出しの記録と、アプリのログを突き合わせるため（中身はアプリのログに出さない）
             requestMetadata: {

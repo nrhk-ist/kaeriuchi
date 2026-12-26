@@ -52,8 +52,16 @@ describe("設定", () => {
       betaConfigFromEnv({ ...env, BEDROCK_MODEL_GRADE: "apac.anthropic.x" }),
     ).toThrow(/国外/);
     expect(() =>
-      betaConfigFromEnv({ ...env, BEDROCK_REASONING_GRADE: "low" }),
-    ).toThrow(/Nova 2/);
+      betaConfigFromEnv({ ...env, BEDROCK_MODEL_GRADE: "in.anthropic.x" }),
+    ).toThrow(/国外/);
+    // 考える量は、対応していないモデルでも止めない（モデル ID だけで替えられるように）
+    expect(
+      betaConfigFromEnv({
+        ...env,
+        BEDROCK_MODEL_GRADE: "qwen.qwen3-vl-235b-a22b",
+        BEDROCK_REASONING_GRADE: "low",
+      }).bedrockReasoning.grade,
+    ).toBe("low");
     expect(() =>
       betaConfigFromEnv({ ...env, BEDROCK_REASONING_GRADE: "high" }),
     ).toThrow(/off・low・medium/);
@@ -211,6 +219,29 @@ describe("β版の構成", () => {
             Condition: {
               StringEquals: { "bedrock:InferenceProfileArn": [profile] },
             },
+          }),
+        ]),
+      },
+    });
+  });
+
+  it("jp. の Claude に替えても、モデル ID だけで権限が決まる", () => {
+    const { t: jp } = build(
+      betaConfigFromEnv({
+        ...env,
+        BEDROCK_MODEL_GENERATE: "jp.anthropic.claude-sonnet-5-5",
+        BEDROCK_REASONING_GENERATE: "low",
+      }),
+    );
+    jp.app.hasResourceProperties("AWS::IAM::Policy", {
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Sid: "InvokeKaeriuchiModelsThroughJapanProfiles",
+            Resource: [
+              "arn:aws:bedrock:ap-northeast-1::foundation-model/anthropic.claude-sonnet-5-5",
+              "arn:aws:bedrock:ap-northeast-3::foundation-model/anthropic.claude-sonnet-5-5",
+            ],
           }),
         ]),
       },

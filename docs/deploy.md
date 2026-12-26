@@ -29,7 +29,7 @@ export BEDROCK_MODEL_ANALYZE=qwen.qwen3-vl-235b-a22b   # 評価で決めたモ�
 export BEDROCK_MODEL_GENERATE=jp.amazon.nova-2-lite-v1:0
 export BEDROCK_MODEL_VERIFY=qwen.qwen3-vl-235b-a22b
 export BEDROCK_MODEL_GRADE=qwen.qwen3-vl-235b-a22b
-export BEDROCK_REASONING_GENERATE=low               # 答える前に考える量（Nova 2 だけ。書かなければ off）
+export BEDROCK_REASONING_GENERATE=low               # 答える前に考える量（使えないモデルでは無視される。書かなければ off）
 ```
 
 いまのプロファイルのアカウントが `KAERIUCHI_AWS_ACCOUNT` と違うときは、デプロイは止まります（社用と個人用の取り違えを防ぐため）。

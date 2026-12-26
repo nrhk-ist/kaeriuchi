@@ -34,7 +34,7 @@ const { values } = parseArgs({
   },
 });
 
-/** モデルを比べるための指定。検証役だけ別のモデルにもできる（考える量は、使えるモデルにだけ付ける） */
+/** モデルを比べるための指定。検証役だけ別のモデルにもできる（考える量は、使えないモデルでは無視される） */
 function overrides(): Record<string, string> {
   const env: Record<string, string> = {};
   for (const role of ["ANALYZE", "GENERATE", "VERIFY", "GRADE"]) {
@@ -42,13 +42,7 @@ function overrides(): Record<string, string> {
       (role === "VERIFY" ? values["verify-model"] : undefined) ?? values.model;
     if (model) env[`BEDROCK_MODEL_${role}`] = model;
     if (model || values.reasoning)
-      env[`BEDROCK_REASONING_${role}`] =
-        values.reasoning &&
-        (model ?? process.env[`BEDROCK_MODEL_${role}`] ?? "").includes(
-          "amazon.nova-2-",
-        )
-          ? values.reasoning
-          : "off";
+      env[`BEDROCK_REASONING_${role}`] = values.reasoning ?? "off";
   }
   return env;
 }

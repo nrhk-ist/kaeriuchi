@@ -13,7 +13,7 @@ export interface BedrockModels {
   grade: string;
 }
 
-/** 答える前に考える量（Nova 2 だけ） */
+/** 答える前に考える量（対応していないモデルでは、アプリが無視する） */
 export type BedrockReasoning = Record<keyof BedrockModels, string>;
 
 export interface EnvConfig {
@@ -57,7 +57,7 @@ export const BETA_DEFAULTS = {
 } as const satisfies Partial<EnvConfig>;
 
 /** 国外で処理されることがあるもの。日本の中（東京・大阪）だけの "jp." は使える（BR-U2-2） */
-const OVERSEAS_PREFIX = /^(us|us-gov|eu|apac|global|au|ca)\./i;
+const OVERSEAS_PREFIX = /^(?!jp\.)([a-z]{2}|us-gov|apac|global)\./i;
 
 /** "jp." のモデルが処理されるリージョン（東京・大阪） */
 export const JP_REGIONS = [REGION, "ap-northeast-3"] as const;
@@ -88,8 +88,6 @@ export function betaConfigFromEnv(
     const v = env[key]?.trim() || "off";
     if (!["off", "low", "medium"].includes(v))
       throw new Error(`${key} は off・low・medium のどれかです: ${v}`);
-    if (v !== "off" && !/(^|\.)amazon\.nova-2-/.test(models[role]))
-      throw new Error(`${key} は Nova 2 のモデルだけで使えます`);
     return v;
   };
   const config: EnvConfig = {

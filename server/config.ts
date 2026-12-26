@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canReason } from "./ai/models";
 
 /** 呼び出す先は東京だけ（U2-PRIV-4・BR-U2-2） */
 export const ALLOWED_AI_REGION = "ap-northeast-1";
@@ -7,10 +8,10 @@ export const ALLOWED_AI_REGION = "ap-northeast-1";
  * リージョンをまたぐ推論のプロファイルは、日本の中（東京・大阪）だけで処理する "jp." だけを使う。
  * "apac." "global." などは、国外で処理されることがあるため使わない（BR-U2-2）。
  */
-const OVERSEAS_PREFIX = /^(us|us-gov|eu|apac|global|au|ca)\./i;
+const OVERSEAS_PREFIX = /^(?!jp\.)([a-z]{2}|us-gov|apac|global)\./i;
 
 /**
- * 答える前に考える量（Nova 2 だけ）。考えた分も出力のトークンとして費用がかかる。
+ * 答える前に考える量（Nova 2 と、いまの Claude）。考えた分も出力のトークンとして費用がかかる。
  * "high" は出力の上限を付けられず、時間と費用が読めないため使わない。
  */
 const Reasoning = z.preprocess(
@@ -18,7 +19,6 @@ const Reasoning = z.preprocess(
   z.enum(["off", "low", "medium"]).default("off"),
 );
 export type ReasoningEffort = z.infer<typeof Reasoning>;
-const REASONING_MODEL = /(^|\.)amazon\.nova-2-/;
 
 const optionalString = z
   .string()
@@ -117,7 +117,6 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     throw new Error("AUTH_PROVIDER=native のときは MAIL_FROM が要ります");
   if (config.AI_PROVIDER === "bedrock") {
     bedrockModels(config);
-    bedrockReasoning(config);
   }
   return config;
 }
@@ -152,24 +151,22 @@ export function bedrockModels(config: Config): BedrockModels {
   return models as BedrockModels;
 }
 
-/** 役割ごとの、答える前に考える量。対応していないモデルに付けていれば止める */
+/**
+ * 役割ごとの、答える前に考える量。
+ * 対応していないモデルでは off にする（モデル ID だけを書き換えれば、モデルを替えられるように）
+ */
 export function bedrockReasoning(
   config: Config,
 ): Record<keyof BedrockModels, ReasoningEffort> {
   const models = bedrockModels(config);
-  const reasoning = {
-    analyze: config.BEDROCK_REASONING_ANALYZE,
-    generate: config.BEDROCK_REASONING_GENERATE,
-    verify: config.BEDROCK_REASONING_VERIFY,
-    grade: config.BEDROCK_REASONING_GRADE,
+  const effort = (role: keyof BedrockModels, wanted: ReasoningEffort) =>
+    canReason(models[role]) ? wanted : "off";
+  return {
+    analyze: effort("analyze", config.BEDROCK_REASONING_ANALYZE),
+    generate: effort("generate", config.BEDROCK_REASONING_GENERATE),
+    verify: effort("verify", config.BEDROCK_REASONING_VERIFY),
+    grade: effort("grade", config.BEDROCK_REASONING_GRADE),
   };
-  for (const role of Object.keys(reasoning) as (keyof BedrockModels)[]) {
-    if (reasoning[role] !== "off" && !REASONING_MODEL.test(models[role]))
-      throw new Error(
-        `BEDROCK_REASONING_${role.toUpperCase()} は Nova 2 のモデルだけで使えます: ${models[role]}`,
-      );
-  }
-  return reasoning;
 }
 
 let cached: Config | undefined;

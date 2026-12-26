@@ -24,10 +24,10 @@ import { createMockProvider } from "./mock/index";
 const bedrockMock = mockClient(BedrockRuntimeClient);
 
 const MODELS = {
-  analyze: "anthropic.claude-sonnet-test",
-  generate: "anthropic.claude-sonnet-test",
-  verify: "anthropic.claude-haiku-test",
-  grade: "anthropic.claude-haiku-test",
+  analyze: "jp.anthropic.claude-sonnet-5-5",
+  generate: "jp.anthropic.claude-sonnet-5-5",
+  verify: "jp.anthropic.claude-haiku-5-5",
+  grade: "jp.anthropic.claude-haiku-5-5",
 };
 
 const analysis: MistakeAnalysis = {
@@ -137,6 +137,10 @@ const providers: [string, () => AIProvider][] = [
       }),
   ],
   ["bedrock（Nova 2 Lite・考える）", () => bedrockWith(NOVA, "low")],
+  [
+    "bedrock（前の Claude）",
+    () => bedrockWith("jp.anthropic.claude-haiku-4-5-20251001-v1:0"),
+  ],
   ["bedrock（Qwen・文章の JSON）", () => bedrockWith(QWEN)],
 ];
 
@@ -244,7 +248,7 @@ describe("Bedrock のアダプター", () => {
     expect(call.messages?.[0].content?.[0]).toMatchObject({
       image: { format: "jpeg" },
     });
-    expect(call.toolConfig?.toolChoice).toEqual({ tool: { name: "submit" } });
+    expect(call.toolConfig?.toolChoice).toEqual({ auto: {} });
     expect(call.requestMetadata).toEqual({
       requestId: "req-test",
       promptVersion: "analyze@1",
@@ -543,6 +547,41 @@ describe("モデルごとの頼み方", () => {
       reasoningConfig: { type: "enabled", maxReasoningEffort: "medium" },
     });
     expect(call.inferenceConfig?.maxTokens).toBe(10_300);
+  });
+
+  it.each([
+    ["off", "low", 4300],
+    ["low", "low", 4300],
+    ["medium", "medium", 10_300],
+  ] as const)(
+    "いまの Claude（考える量 %s）：temperature も、ツールを必ず呼ばせる指定も付けない",
+    async (effort, sentEffort, maxTokens) => {
+      bedrockMock.on(ConverseCommand).resolves(toolResponse(ok));
+      await bedrockWith("jp.anthropic.claude-sonnet-5-5", effort).gradeFreeText(
+        gradeInput,
+        ctx,
+      );
+      const call = sent();
+      expect(call.inferenceConfig).toEqual({ maxTokens });
+      expect(call.toolConfig?.toolChoice).toEqual({ auto: {} });
+      expect(call.additionalModelRequestFields).toEqual({
+        thinking: { type: "adaptive" },
+        output_config: { effort: sentEffort },
+      });
+      expect(call.system?.[0].text).toContain("submit ツール");
+    },
+  );
+
+  it("前の Claude（4.5 まで）：ツールを必ず呼ばせる。考える量は無視する", async () => {
+    bedrockMock.on(ConverseCommand).resolves(toolResponse(ok));
+    await bedrockWith(
+      "jp.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "low",
+    ).gradeFreeText(gradeInput, ctx);
+    const call = sent();
+    expect(call.toolConfig?.toolChoice).toEqual({ tool: { name: "submit" } });
+    expect(call.additionalModelRequestFields).toBeUndefined();
+    expect(call.inferenceConfig).toEqual({ maxTokens: 300, temperature: 0.2 });
   });
 
   it("Qwen：ツールを渡さず、JSON の形を文で伝える。壊れた JSON はやり直す", async () => {
