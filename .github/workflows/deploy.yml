@@ -1,4 +1,4 @@
-# β版のデプロイ（docs/deploy.md）。main にマージすると、自動で始まる。
+# β版のデプロイ（docs/deploy.md）。main にマージすると、動いているβ版を自動で新しくする（消してあるときは何もしない）。
 # AWS の準備が済むまでは、リポジトリの変数 DEPLOY_ON_MERGE（true で動く）で止めておく。
 # AWS には OIDC でログインする（鍵を GitHub に置かない）。ロールは main からの実行だけを受け付ける（infra/aws/github-deploy-role.yaml）
 name: Deploy
@@ -8,7 +8,7 @@ on:
     branches: [main]
     # 文書だけの変更では、デプロイしない
     paths-ignore: ["**/*.md", "docs/**", "aidlc-docs/**"]
-  workflow_dispatch: # やり直すとき用
+  workflow_dispatch: # 始めるとき・消したあとに戻すとき・やり直すとき
 
 permissions: {}
 

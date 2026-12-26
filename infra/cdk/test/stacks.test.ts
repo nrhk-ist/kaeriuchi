@@ -336,6 +336,37 @@ describe("β版の構成", () => {
   );
 });
 
+describe("消すとき（KAERIUCHI_ALLOW_DESTROY）", () => {
+  const keep = { DeletionPolicy: "RetainExceptOnCreate" };
+
+  it("普段は、データベース・鍵・イメージの置き場所を消せない", () => {
+    const { t } = build();
+    t.data.hasResource("AWS::KMS::Key", keep);
+    t.repo.hasResource("AWS::ECR::Repository", keep);
+  });
+
+  it("消すときだけ、守りを外して、バックアップもスナップショットも残さない", () => {
+    const { t } = build({
+      allowDestroy: betaConfigFromEnv({
+        ...env,
+        KAERIUCHI_ALLOW_DESTROY: "true",
+      }).allowDestroy,
+    });
+    t.data.hasResource("AWS::RDS::DBInstance", {
+      DeletionPolicy: "Delete",
+      Properties: Match.objectLike({
+        DeletionProtection: false,
+        DeleteAutomatedBackups: true,
+      }),
+    });
+    t.data.hasResource("AWS::KMS::Key", { DeletionPolicy: "Delete" });
+    t.repo.hasResource("AWS::ECR::Repository", {
+      DeletionPolicy: "Delete",
+      Properties: Match.objectLike({ EmptyOnDelete: true }),
+    });
+  });
+});
+
 describe("本番の構成（出口は VPC エンドポイント・WAF・2台）", () => {
   const { t } = build({
     name: "KaeriuchiProd",

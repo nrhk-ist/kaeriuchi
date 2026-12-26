@@ -49,7 +49,7 @@
 | `Repo` | ECR（イメージを先に送れるように、ほかと分ける） |
 | `Network` | VPC（AZ は 1a・1c、公開・隔離のサブネット、NAT なし）、通信の許可。本番だけ VPC エンドポイント（6つ＋S3 のゲートウェイ） |
 | `Mail` | SES の送信元の確認（DKIM）・MAIL FROM・DMARC・送信の設定（届かないアドレスには送らない） |
-| `Data` | RDS for PostgreSQL 17（TLS だけ・KMS で暗号化・バックアップ 7日・削除保護）、パスワード（Secrets Manager） |
+| `Data` | RDS for PostgreSQL 17（TLS だけ・KMS で暗号化・バックアップ 7日・削除保護。「Destroy」で消すときだけ外す）、パスワード（Secrets Manager） |
 | `App` | ECS のクラスター・サービス・タスク、ALB（HTTPS だけ）、ACM の証明書、ALB への名前、権限、毎日の削除（EventBridge Scheduler）、WAF（本番だけ） |
 | `Ops` | Budgets（月 65 USD ≒ 1万円）、アラーム（メール） |
 

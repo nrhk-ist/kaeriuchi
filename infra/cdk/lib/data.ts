@@ -37,7 +37,10 @@ export class DataStack extends Stack {
     this.key = new kms.Key(this, "Key", {
       description: "kaeriuchi: database storage",
       enableKeyRotation: true,
-      removalPolicy: RemovalPolicy.RETAIN,
+      // 消すときは、鍵も残さない（残すと月1ドルかかり続ける）
+      removalPolicy: config.allowDestroy
+        ? RemovalPolicy.DESTROY
+        : RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
     });
 
     const params = new rds.ParameterGroup(this, "Params", {
@@ -78,8 +81,12 @@ export class DataStack extends Stack {
       preferredBackupWindow: "18:00-18:30", // 日本時間 3:00〜3:30
       preferredMaintenanceWindow: "sun:19:00-sun:19:30", // 日本時間 月曜 4:00〜4:30
       autoMinorVersionUpgrade: true,
-      deletionProtection: true,
-      removalPolicy: RemovalPolicy.SNAPSHOT,
+      // 消すとき（allowDestroy）は、スナップショットもバックアップも残さない（記録を残さないため）
+      deletionProtection: !config.allowDestroy,
+      deleteAutomatedBackups: true,
+      removalPolicy: config.allowDestroy
+        ? RemovalPolicy.DESTROY
+        : RemovalPolicy.SNAPSHOT,
       cloudwatchLogsExports: ["postgresql"],
       cloudwatchLogsRetention: logs.RetentionDays.ONE_MONTH,
       enablePerformanceInsights: false,

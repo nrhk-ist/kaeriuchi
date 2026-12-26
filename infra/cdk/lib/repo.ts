@@ -24,7 +24,11 @@ export class RepoStack extends Stack {
       imageTagMutability: ecr.TagMutability.IMMUTABLE,
       imageScanOnPush: true,
       encryption: ecr.RepositoryEncryption.AES_256,
-      removalPolicy: RemovalPolicy.RETAIN,
+      // 名前が決まっているので、残したままだと作り直せない。消すときは中のイメージごと消す
+      emptyOnDelete: config.allowDestroy,
+      removalPolicy: config.allowDestroy
+        ? RemovalPolicy.DESTROY
+        : RemovalPolicy.RETAIN_ON_UPDATE_OR_DELETE,
       lifecycleRules: [
         { description: "古いイメージは20個まで残す", maxImageCount: 20 },
       ],
