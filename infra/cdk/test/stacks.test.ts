@@ -310,6 +310,28 @@ describe("β版の構成", () => {
     });
   });
 
+  it("イメージは AWS の中で作る：無料枠のある小さい arm64。ソースは非公開で、1日で消える", () => {
+    t.repo.hasResourceProperties("AWS::CodeBuild::Project", {
+      Environment: Match.objectLike({
+        Type: "ARM_CONTAINER",
+        ComputeType: "BUILD_GENERAL1_SMALL",
+        PrivilegedMode: true,
+      }),
+      TimeoutInMinutes: 30,
+    });
+    t.repo.hasResourceProperties("AWS::S3::Bucket", {
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        BlockPublicPolicy: true,
+        IgnorePublicAcls: true,
+        RestrictPublicBuckets: true,
+      },
+      LifecycleConfiguration: {
+        Rules: [Match.objectLike({ ExpirationInDays: 1, Status: "Enabled" })],
+      },
+    });
+  });
+
   it.each(["zone", "repo", "network", "mail", "data", "app", "ops"] as const)(
     "スナップショット：%s",
     (name) => {

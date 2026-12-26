@@ -11,25 +11,38 @@
 |---|---|
 | Node.js 26・pnpm（`package.json` の版） | `node -v`・`pnpm -v` |
 | AWS CLI v2 | `aws --version` |
-| Docker（buildx が使えるもの。Graviton 用のイメージを作る） | `docker buildx version` |
-| 個人の AWS アカウントの SSO のプロファイル（`docs/aws-account-setup.md` の 4） | `aws sso login --profile personal` |
+| 個人の AWS アカウントのプロファイル | `aws login --profile personal`（SSO なら `aws sso login --profile personal`） |
 | Bedrock のモデルを1回呼び出しておくことと、呼び出しの記録の設定（`docs/aws-account-setup.md` の 1・2） | Bedrock のコンソール |
 
-## 1. 設定（環境変数）
+Docker・WSL は要りません。アプリのイメージは AWS の中（CodeBuild）で作ります。Windows・Mac・Linux のどれでも、同じコマンドで動きます。
 
-個人のドメイン・メールアドレス・アカウントの番号は**リポジトリに入れません**。毎回、シェルで設定します（`~/.kaeriuchi-beta.env` などに書いて `source` してもかまいません。そのファイルはリポジトリの外に置きます）。
+## 1. 設定（1つのファイル）
+
+個人のドメイン・メールアドレス・アカウントの番号は**リポジトリに入れません**。ホームのフォルダに `.kaeriuchi-beta.env` というファイルを作り、次のように書きます（Windows なら `C:\Users\（ユーザー名）\.kaeriuchi-beta.env`）。デプロイのコマンドが、ここから読みます。
+
+```ini
+AWS_PROFILE=personal
+# 個人のアカウントの番号（12けた）
+KAERIUCHI_AWS_ACCOUNT=123456789012
+# かえりうち用のサブドメイン
+KAERIUCHI_DOMAIN=kaeriuchi.example.jp
+# 費用とアラームの知らせの宛先
+KAERIUCHI_ALERT_EMAIL=you@example.jp
+# 同意の文とプライバシーポリシーに出す運営者の名前（個人）
+KAERIUCHI_OPERATOR_NAME="（あなたの名前）"
+# 評価で決めたモデル（リージョンをまたぐ ID は jp. だけ使える）
+BEDROCK_MODEL_ANALYZE=qwen.qwen3-vl-235b-a22b
+BEDROCK_MODEL_GENERATE=jp.amazon.nova-2-lite-v1:0
+BEDROCK_MODEL_VERIFY=qwen.qwen3-vl-235b-a22b
+BEDROCK_MODEL_GRADE=qwen.qwen3-vl-235b-a22b
+# 答える前に考える量（使えないモデルでは無視される。書かなければ off）
+BEDROCK_REASONING_GENERATE=low
+```
+
+設定とログインが正しいかは、次で確かめます（AWS には何も作りません）。
 
 ```bash
-export AWS_PROFILE=personal
-export KAERIUCHI_AWS_ACCOUNT=123456789012        # 個人のアカウントの番号（12けた）
-export KAERIUCHI_DOMAIN=kaeriuchi.example.jp     # かえりうち用のサブドメイン
-export KAERIUCHI_ALERT_EMAIL=you@example.jp      # 費用とアラームの知らせの宛先
-export KAERIUCHI_OPERATOR_NAME="（あなたの名前）"        # 同意の文とプライバシーポリシーに出す運営者の名前（個人）
-export BEDROCK_MODEL_ANALYZE=qwen.qwen3-vl-235b-a22b   # 評価で決めたモデル（リージョンをまたぐ ID は jp. だけ使える）
-export BEDROCK_MODEL_GENERATE=jp.amazon.nova-2-lite-v1:0
-export BEDROCK_MODEL_VERIFY=qwen.qwen3-vl-235b-a22b
-export BEDROCK_MODEL_GRADE=qwen.qwen3-vl-235b-a22b
-export BEDROCK_REASONING_GENERATE=low               # 答える前に考える量（使えないモデルでは無視される。書かなければ off）
+pnpm run deploy:beta check
 ```
 
 いまのプロファイルのアカウントが `KAERIUCHI_AWS_ACCOUNT` と違うときは、デプロイは止まります（社用と個人用の取り違えを防ぐため）。
@@ -39,7 +52,7 @@ export BEDROCK_REASONING_GENERATE=low               # 答える前に考える�
 ### 2-1. CDK の準備（アカウントとリージョンごとに1回）
 
 ```bash
-cd infra/cdk && pnpm install && pnpm exec cdk bootstrap aws://$KAERIUCHI_AWS_ACCOUNT/ap-northeast-1
+pnpm run deploy:beta bootstrap
 ```
 
 ### 2-2. サブドメインを Route 53 に任せる
@@ -50,13 +63,7 @@ pnpm run deploy:beta zone
 
 最後に出る NS レコード（4行）を、いまお使いの DNS（ドメインを取ったところ）に、**`KAERIUCHI_DOMAIN` の NS レコード**として足します。ドメイン本体のレコード（メールなど）は変えません。
 
-足せたかは、次で確かめます（4つの名前が出れば OK。反映に数分〜数時間かかることがあります）。
-
-```bash
-dig NS $KAERIUCHI_DOMAIN +short
-```
-
-**NS が反映されるまで、次に進まないでください。** 証明書（ACM）の確認が終わらず、デプロイが止まったままになります。
+反映に数分〜数時間かかることがあります。反映される前にデプロイ（3）を始めても、コマンドが気づいて、何も作らずに止まります（証明書の確認が終わらず、止まったままになるのを防ぐため）。
 
 ### 2-3. SES の「試しの状態」を外す申請
 
@@ -74,10 +81,10 @@ pnpm run deploy:beta
 
 スクリプトは次のことを順に行います。
 
-1. イメージの置き場所（ECR）を用意する
-2. Graviton 用のイメージを作り、コミットの番号のタグで送る（同じものがあれば作らない）
+1. NS が反映されているかを確かめ、イメージの置き場所（ECR）と、作るところ（CodeBuild）を用意する
+2. コミットした版のソースを AWS に送り、AWS の中でイメージを作る（10分ほど。同じ版のものがあれば作らない）。送ったソースは1日ほどで消える。CodeBuild は月100分まで無料
 3. 構成とアプリを新しくする（`cdk deploy --all`）。**権限や通信の許可が広がる変更があるときは、続けるかを聞かれます**。中身を読んで、分からなければ止めてください
-4. 新しい版が動き、`https://$KAERIUCHI_DOMAIN/api/health` の版がコミットと同じかを確かめる
+4. 新しい版が動き、`https://（サブドメイン）/api/health` の版がコミットと同じかを確かめる
 
 アプリが起動するたびに、先に表の形を新しくします（同じタスクの中で、移行が終わってからアプリが起動します）。動かなかったときは、ECS が自動で前の版に戻します。
 
@@ -93,6 +100,7 @@ pnpm run deploy:beta
 | ようす | 見るところ |
 |---|---|
 | `cdk deploy` が証明書のところで止まる | NS が反映されていない（2-2） |
+| イメージを作れない | 画面に出る CodeBuild の記録の最後の40行。全部は CloudWatch Logs の `KaeriuchiBeta-Repo-ImageBuildLogs...`（30日） |
 | ログインのメールが届かない | SES の試しの状態（2-3）。迷惑メールのフォルダ。SES の「抑制リスト」 |
 | タスクがすぐ止まる | `migrate` のログ（データベースにつながらない・移行の失敗）。`app` のログ（設定の不足は起動のときにエラーで出る） |
 | AI が使えない | `/api/health/ready`。Bedrock のモデルを1回呼び出したか（Qwen など）・呼び出しの記録の設定 |
