@@ -6,7 +6,9 @@
  * Bedrock で動かすと費用がかかる。CI では mock だけを使う（評価の仕組みが壊れていないかの確認）。
  * 結果は evals/reports/ に Markdown と JSON で出す（リポジトリには入れない。PR に貼る）。
  */
+
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { mistakeTypeCatalog } from "@/server/ai/catalog";
 import {
@@ -59,7 +61,7 @@ const errorText = (e: unknown) =>
     .replace(/[|\n]/g, " ")
     .slice(0, 200);
 
-const root = new URL("./", import.meta.url).pathname;
+const root = fileURLToPath(new URL("./", import.meta.url));
 // Next.js と違い、このコマンドは .env.local を自分では読まない（シェルで設定した値を優先する）
 if (values.provider !== "mock" && existsSync(`${root}../.env.local`))
   process.loadEnvFile(`${root}../.env.local`);
@@ -169,6 +171,27 @@ async function runGenerate(): Promise<{
     const started = Date.now();
     let firstMs = -1;
     let cost = 0;
+    // 遅いのが「作る」と「確かめる」のどちらかを見分ける
+    let generateMs = -1;
+    const solveMs: number[] = [];
+    const timed: AIProvider = {
+      ...provider,
+      async *generateCounterProblems(input, ctx) {
+        const t = Date.now();
+        for await (const r of provider.generateCounterProblems(input, ctx)) {
+          if (generateMs < 0) generateMs = Date.now() - t;
+          yield r;
+        }
+      },
+      async solve(input, ctx) {
+        const t = Date.now();
+        try {
+          return await provider.solve(input, ctx);
+        } finally {
+          solveMs.push(Date.now() - t);
+        }
+      },
+    };
     const reasons: string[] = [];
     try {
       const problems: string[] = [];
@@ -176,7 +199,7 @@ async function runGenerate(): Promise<{
         | { verified: number; rejected: number; regenerated: boolean }
         | undefined;
       for await (const line of runPipeline(
-        provider,
+        timed,
         {
           analysis: s.analysis,
           grade: s.grade,
@@ -204,6 +227,8 @@ async function runGenerate(): Promise<{
         rejected: reasons.join("/") || "0",
         regenerated: meta?.regenerated ? "yes" : "no",
         firstProblemMs: `${firstMs}`,
+        firstGenerateMs: `${generateMs}`,
+        solveMs: solveMs.join("/"),
         firstWithin10s: firstMs >= 0 && firstMs <= 10_000,
         人の確認: problems.join(" ／ "),
       };

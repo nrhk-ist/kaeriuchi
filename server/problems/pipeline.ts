@@ -37,6 +37,7 @@ export { MIN_BATTLE_PROBLEMS as MIN_PROBLEMS } from "@/shared/problem";
 
 export type RejectReason =
   | "invalid_shape"
+  | "duplicate"
   | "blocked_word"
   | "pii"
   | "inappropriate"
@@ -87,6 +88,9 @@ function shapeOk(p: ProblemDraft): boolean {
   }
 }
 
+/** 同じ問題かを比べるための形（空白・かぎかっこ・文末の記号の違いは無視する） */
+const promptKey = (s: string) => normalizeText(s.replace(/[「」『』"“”]/g, ""));
+
 /** 検証役の答えが、作った側の答えと同じか */
 function sameAnswer(p: ProblemDraft, solved: string): boolean {
   if (!solved.trim()) return false;
@@ -116,6 +120,10 @@ export async function* runPipeline(
 ): AsyncGenerator<GenerateLine> {
   const roles = ROLES[input.mode];
   const seen = [...input.avoid];
+  // 元の問題・前に出した問題・この回で作った問題と、同じものは出さない
+  const used = new Set(
+    [input.analysis.question, ...input.avoid].map(promptKey),
+  );
   const missing = [...roles];
   let verified = 0;
   let rejected = 0;
@@ -209,6 +217,12 @@ export async function* runPipeline(
       )) {
         hooks.onUsage?.("generate", usage);
         seen.push(value.prompt);
+        const key = promptKey(value.prompt);
+        if (used.has(key)) {
+          reject("duplicate");
+          continue;
+        }
+        used.add(key);
         const ok = await verify(value, usage.model, round);
         if (ok) {
           verified++;

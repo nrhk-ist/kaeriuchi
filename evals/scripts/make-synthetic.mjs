@@ -1,9 +1,12 @@
 // 評価用の、合成した宿題の画像を作る（content-data-plan.md の B2）。
 // 問題の文字・手書き風の答え・赤ペンの ✗ を組み合わせて、PNG にする。
 // 使い方：node evals/scripts/make-synthetic.mjs
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
-const out = new URL("../suites/analyze/images/", import.meta.url).pathname;
+const out = fileURLToPath(
+  new URL("../suites/analyze/images/", import.meta.url),
+);
 const samples = [
   { file: "math-fraction-01.png", question: "1/2 + 1/3 =", answer: "2/5" },
   {

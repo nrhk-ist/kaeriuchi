@@ -124,8 +124,8 @@ describe("問題の生成と検証（BR-45-2）", () => {
     ]);
     expect(problems[0].verification).toMatchObject({
       regenerations: 0,
-      promptVersion: "generate@3",
-      verifierPromptVersion: "solve@2",
+      promptVersion: "generate@4",
+      verifierPromptVersion: "solve@3",
       provider: "mock",
       model: "mock-generate",
       verifierModel: "mock-verify",
@@ -169,6 +169,28 @@ describe("問題の生成と検証（BR-45-2）", () => {
     // 作り直しのときは、前に作った問題を避ける
     expect(f.requests[1].avoid).toContain("1/3 + 1/4 = ?");
     expect(meta).toMatchObject({ verified: 3, rejected: 1, regenerated: true });
+  });
+
+  it("元の問題・前に出した問題・同じ回の問題と同じものは出さず、作り直す", async () => {
+    const f = fake({
+      rounds: [
+        [
+          p({ prompt: "1/2+1/3=？", answer: "5/6" }), // 元の問題と同じ
+          choice,
+          { ...choice, role: "stretch", prompt: `「${choice.prompt}」` },
+        ],
+        [p({ prompt: "1/5 + 1/2 = ?", answer: "7/10" }), stretch],
+      ],
+    });
+    const { problems, reasons } = await run(f, {
+      ...input,
+      avoid: ["2/3 + 1/6 = ?"],
+    });
+    expect(reasons).toEqual(["duplicate", "duplicate", "duplicate"]);
+    expect(problems.map((q) => q.prompt)).toEqual([
+      choice.prompt,
+      "1/5 + 1/2 = ?",
+    ]);
   });
 
   it("作り直しても足りなければ、通った数で終える（2問なら戦える）", async () => {

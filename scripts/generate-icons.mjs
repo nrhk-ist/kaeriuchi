@@ -1,6 +1,8 @@
 // アプリのアイコン（PNG）を public/icons/icon.svg から作る。
 // 使い方：node scripts/generate-icons.mjs（Playwright の Chromium を使う）
+
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 
 const svg = await readFile(
@@ -27,7 +29,7 @@ for (const t of targets) {
     </body></html>`,
   );
   await page.screenshot({
-    path: new URL(`../public/icons/${t.file}`, import.meta.url).pathname,
+    path: fileURLToPath(new URL(`../public/icons/${t.file}`, import.meta.url)),
     omitBackground: !t.bg,
   });
 }

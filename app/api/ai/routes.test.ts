@@ -166,8 +166,8 @@ describe("POST /api/ai/generate", () => {
     expect(problems).toHaveLength(3);
     for (const p of problems)
       expect(p.verification).toMatchObject({
-        promptVersion: "generate@3",
-        verifierPromptVersion: "solve@2",
+        promptVersion: "generate@4",
+        verifierPromptVersion: "solve@3",
         provider: "mock",
       });
     expect(lines.at(-1)).toMatchObject({

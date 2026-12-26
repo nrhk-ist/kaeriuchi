@@ -3,8 +3,10 @@
 // gzip で圧縮した大きさを合計する。予算（200KB）を超えたら失敗にする。
 // （画面は CSP の nonce のためにリクエストのたびに描画するので、ビルドの出力には HTML がない）
 // 使い方：pnpm build && pnpm check:bundle
+
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const BUDGET_KB = 200;
@@ -39,7 +41,7 @@ const OTHER_ROUTES = [
   "parent/insights/day",
 ];
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const sizeCache = new Map();
 
 function gzipKb(file) {
