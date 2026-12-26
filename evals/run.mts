@@ -1,10 +1,14 @@
 /**
  * AI の評価（BR-U2-6）。
  *   pnpm eval --provider mock|bedrock --suite analyze|generate
+ *     [--model <ID>] [--verify-model <ID>] [--reasoning off|low|medium]
+ * --model などは、モデルを比べるときに、.env.local の BEDROCK_* の代わりに使う。
  * Bedrock で動かすと費用がかかる。CI では mock だけを使う（評価の仕組みが壊れていないかの確認）。
  * 結果は evals/reports/ に Markdown と JSON で出す（リポジトリには入れない。PR に貼る）。
  */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { mistakeTypeCatalog } from "@/server/ai/catalog";
 import {
@@ -16,7 +20,7 @@ import type { AIProvider, Usage } from "@/server/ai/provider";
 import { getProvider } from "@/server/ai/registry";
 import type { MistakeAnalysis, Subject } from "@/server/ai/schemas";
 import { estimateCostJpy } from "@/server/ai/telemetry";
-import { parseConfig } from "@/server/config";
+import { bedrockModels, bedrockReasoning, parseConfig } from "@/server/config";
 import { MIN_PROBLEMS, runPipeline } from "@/server/problems/pipeline";
 import type { Grade } from "@/shared/constants";
 
@@ -24,11 +28,53 @@ const { values } = parseArgs({
   options: {
     provider: { type: "string", default: "mock" },
     suite: { type: "string", default: "analyze" },
+    model: { type: "string" },
+    "verify-model": { type: "string" },
+    reasoning: { type: "string" },
   },
 });
 
-const root = new URL("./", import.meta.url).pathname;
-const config = parseConfig({ ...process.env, AI_PROVIDER: values.provider });
+/** モデルを比べるための指定。検証役だけ別のモデルにもできる（考える量は、使えないモデルでは無視される） */
+function overrides(): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const role of ["ANALYZE", "GENERATE", "VERIFY", "GRADE"]) {
+    const model =
+      (role === "VERIFY" ? values["verify-model"] : undefined) ?? values.model;
+    if (model) env[`BEDROCK_MODEL_${role}`] = model;
+    if (model || values.reasoning)
+      env[`BEDROCK_REASONING_${role}`] = values.reasoning ?? "off";
+  }
+  return env;
+}
+
+/** レポートに出すエラー。PR に貼るので、アカウントの番号と ARN は消す */
+const errorText = (e: unknown) =>
+  `${(e as Error).name}: ${(e as Error).message}`
+    .replace(/arn:aws[^\s,"]*/g, "(ARN)")
+    .replace(/\d{12}/g, "(番号)")
+    .replace(/[|\n]/g, " ")
+    .slice(0, 200);
+
+const root = fileURLToPath(new URL("./", import.meta.url));
+// Next.js と違い、このコマンドは .env.local を自分では読まない（シェルで設定した値を優先する）
+if (values.provider !== "mock" && existsSync(`${root}../.env.local`))
+  process.loadEnvFile(`${root}../.env.local`);
+const config = parseConfig({
+  ...process.env,
+  ...overrides(),
+  AI_PROVIDER: values.provider,
+});
+/** どのモデルで動かしたか（比べるとき、レポートを取り違えないように出す） */
+const setup =
+  config.AI_PROVIDER === "bedrock"
+    ? (values.suite === "analyze"
+        ? (["analyze"] as const)
+        : (["generate", "verify"] as const)
+      ).map(
+        (role) =>
+          `${role}=${bedrockModels(config)[role]}（考える量 ${bedrockReasoning(config)[role]}）`,
+      )
+    : [values.provider ?? "mock"];
 const provider: AIProvider = getProvider(config);
 
 const norm = (s: string) =>
@@ -72,7 +118,8 @@ async function runAnalyze(): Promise<{
           subjectHint: s.subject as Subject,
           mistakeTypeCatalog: mistakeTypeCatalog(s.subject),
         },
-        { requestId: `eval-${s.id}` },
+        // 本番と同じ時間切れ（server/ai/guard.ts の TIMEOUT_MS）
+        { requestId: `eval-${s.id}`, signal: AbortSignal.timeout(20_000) },
       );
       const details: Record<string, boolean> = {};
       for (const [k, v] of Object.entries(
@@ -92,7 +139,7 @@ async function runAnalyze(): Promise<{
       rows.push({
         id: s.id,
         ok: false,
-        details: { error: (e as Error).name },
+        details: { error: errorText(e) },
         latencyMs: Date.now() - started,
         costJpy: 0,
       });
@@ -118,6 +165,34 @@ async function runGenerate(): Promise<{
     const started = Date.now();
     let firstMs = -1;
     let cost = 0;
+    // 遅いのが「作る」と「確かめる」のどちらかを見分ける
+    let generateMs = -1;
+    const solveMs: number[] = [];
+    // 評価の例題だけなので、落とした理由がわかるように、検証役の答えも出す
+    const solved: string[] = [];
+    const invalid: string[] = [];
+    const timed: AIProvider = {
+      ...provider,
+      async *generateCounterProblems(input, ctx) {
+        const t = Date.now();
+        for await (const r of provider.generateCounterProblems(input, ctx)) {
+          if (generateMs < 0) generateMs = Date.now() - t;
+          yield r;
+        }
+      },
+      async solve(input, ctx) {
+        const t = Date.now();
+        try {
+          const r = await provider.solve(input, ctx);
+          solved.push(
+            `${input.problem.prompt} → ${r.value.answer || "（空）"}`,
+          );
+          return r;
+        } finally {
+          solveMs.push(Date.now() - t);
+        }
+      },
+    };
     const reasons: string[] = [];
     try {
       const problems: string[] = [];
@@ -125,14 +200,18 @@ async function runGenerate(): Promise<{
         | { verified: number; rejected: number; regenerated: boolean }
         | undefined;
       for await (const line of runPipeline(
-        provider,
+        timed,
         {
           analysis: s.analysis,
           grade: s.grade,
           mode: s.mode ?? "first",
           avoid: [],
         },
-        { requestId: `eval-${s.id}`, signal: AbortSignal.timeout(30_000) },
+        {
+          requestId: `eval-${s.id}`,
+          signal: AbortSignal.timeout(30_000),
+          onInvalid: (w) => invalid.push(w),
+        },
         {
           onUsage: (_role, u: Usage) => {
             cost += estimateCostJpy(u) || 0;
@@ -153,8 +232,12 @@ async function runGenerate(): Promise<{
         rejected: reasons.join("/") || "0",
         regenerated: meta?.regenerated ? "yes" : "no",
         firstProblemMs: `${firstMs}`,
+        firstGenerateMs: `${generateMs}`,
+        solveMs: solveMs.join("/"),
         firstWithin10s: firstMs >= 0 && firstMs <= 10_000,
+        形の不一致: invalid.join(" ／ ") || "0",
         人の確認: problems.join(" ／ "),
+        検証役の答え: solved.join(" ／ "),
       };
       rows.push({
         id: s.id,
@@ -167,7 +250,7 @@ async function runGenerate(): Promise<{
       rows.push({
         id: s.id,
         ok: false,
-        details: { error: (e as Error).name },
+        details: { error: errorText(e) },
         latencyMs: Date.now() - started,
         costJpy: Math.round(cost * 100) / 100,
       });
@@ -190,6 +273,7 @@ const totalCost = rows.reduce(
 const summary = {
   suite: suiteName,
   provider: provider.name,
+  setup,
   promptVersions,
   at: new Date().toISOString(),
   samples: rows.length,
@@ -206,6 +290,7 @@ const md = [
   `# 評価：${summary.suite}（${summary.provider}）`,
   "",
   `- 日時：${summary.at}`,
+  `- モデル：${summary.setup.join("、")}`,
   `- プロンプト：${promptVersions.join("、")}`,
   `- サンプル：${summary.samples}件、合格：${passed}件（${Math.round(summary.passRate * 100)}%）`,
   `- 処理時間：p50 ${summary.latencyP50Ms}ms、p90 ${summary.latencyP90Ms}ms`,
@@ -216,7 +301,10 @@ const md = [
   ...rows.map(
     (r) =>
       `| ${r.id} | ${r.ok ? "✓" : "✗"} | ${Object.entries(r.details)
-        .map(([k, v]) => `${k}:${v === true ? "✓" : v === false ? "✗" : v}`)
+        .map(
+          ([k, v]) =>
+            `${k}:${v === true ? "✓" : v === false ? "✗" : v.replace(/[|\n]/g, " ")}`,
+        )
         .join(" ")} | ${r.latencyMs}ms | ${r.costJpy}円 |`,
   ),
   "",

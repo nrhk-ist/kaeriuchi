@@ -13,6 +13,14 @@ describe("記録（BR-U2-5）", () => {
     ).toBeCloseTo(2.03, 1);
     expect(
       estimateCostJpy({
+        model: "jp.amazon.nova-2-lite-v1:0",
+        inputTokens: 2000,
+        outputTokens: 500,
+        retries: 0,
+      }),
+    ).toBeCloseTo(0.28, 1);
+    expect(
+      estimateCostJpy({
         model: "mock-analyze",
         inputTokens: 0,
         outputTokens: 0,

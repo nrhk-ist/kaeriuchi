@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /**
- * 同意の文とプライバシーポリシーの文（1.0.0-beta・aidlc-docs/construction/legal/consent-privacy-draft.md）。
+ * 同意の文とプライバシーポリシーの文（1.0.0-beta.2・aidlc-docs/construction/legal/consent-privacy-draft.md）。
  * β版は知り合いの家庭だけで使う。誰でも使える形で公開する前に、弁護士の確認を受ける（2026-11-17 に決定）。
  * 運営者の名前と問い合わせのアドレスは、リポジトリに書かず、デプロイのときの設定（OPERATOR_NAME・SUPPORT_EMAIL）から入れる。
  */
@@ -61,8 +61,8 @@ export function ParentConsentText({ operator }: { operator: Operator }) {
           へ送ります。読み取りが終わったら消し、サーバーにも端末にも残しません。写真に名前などが写っていたら、送る前に塗りつぶせます。
         </li>
         <li>
-          <strong>AI</strong>：Amazon Bedrock（AWS の東京リージョン）の AI
-          を使います。送った内容が AI
+          <strong>AI</strong>：Amazon Bedrock（AWS の東京・大阪リージョン）の AI
+          を使います。処理は日本の中だけで行います。送った内容が AI
           の学習に使われることはありません。不正な使い方を調べるため、AI
           とのやりとりの文字（写真は含みません）を30日間記録し、そのあと自動で消します。
         </li>
@@ -161,7 +161,7 @@ export function PrivacyPolicyText({ operator }: { operator: Operator }) {
     <div className="flex flex-col gap-5 text-sm">
       <p>
         いまは β版です（版
-        1.0.0-beta）。誰でも使える形で公開する前に、内容を見直します。
+        1.0.0-beta.2）。誰でも使える形で公開する前に、内容を見直します。
       </p>
       <section className="flex flex-col gap-1">
         <h2 className={h}>1. 運営者</h2>
@@ -225,7 +225,7 @@ export function PrivacyPolicyText({ operator }: { operator: Operator }) {
           </li>
           <li>
             AI：Amazon Bedrock（AWS
-            の東京リージョン。リージョンをまたぐ処理は使いません）
+            の東京・大阪リージョン。日本の外では処理しません）
           </li>
           <li>メールの送信：Amazon SES（AWS の東京リージョン）</li>
         </ul>

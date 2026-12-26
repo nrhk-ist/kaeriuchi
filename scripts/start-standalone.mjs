@@ -3,8 +3,9 @@
 
 import { spawn } from "node:child_process";
 import { cpSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const standalone = `${root}.next/standalone`;
 if (!existsSync(`${standalone}/server.js`)) {
   console.error("先に pnpm build を実行してください");

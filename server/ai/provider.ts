@@ -28,6 +28,8 @@ export interface WithUsage<T> {
 export interface CallContext {
   requestId: string;
   signal?: AbortSignal;
+  /** 出力の形が合わずやり直すとき、理由（項目の名前と種類だけ。中身は渡さない）を知らせる */
+  onInvalid?: (why: string) => void;
 }
 
 export interface AnalyzeInput {
@@ -73,7 +75,7 @@ export interface AIProvider {
     ctx: CallContext,
   ): Promise<WithUsage<ClassifyResult>>;
 
-  /** 問題を、roles の順に1問ずつ返す */
+  /** 問題を、roles の役割ごとに1問ずつ、できたものから返す（順番は決まらない） */
   generateCounterProblems(
     input: GenerateInput,
     ctx: CallContext,

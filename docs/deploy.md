@@ -13,7 +13,7 @@
 | AWS CLI v2 | `aws --version` |
 | Docker（buildx が使えるもの。Graviton 用のイメージを作る） | `docker buildx version` |
 | 個人の AWS アカウントの SSO のプロファイル（`docs/aws-account-setup.md` の 4） | `aws sso login --profile personal` |
-| Bedrock のモデルの許可と、呼び出しの記録の設定（`docs/aws-account-setup.md` の 1・2） | Bedrock のコンソール |
+| Bedrock のモデルを1回呼び出しておくことと、呼び出しの記録の設定（`docs/aws-account-setup.md` の 1・2） | Bedrock のコンソール |
 
 ## 1. 設定（環境変数）
 
@@ -25,10 +25,11 @@ export KAERIUCHI_AWS_ACCOUNT=123456789012        # 個人のアカウントの�
 export KAERIUCHI_DOMAIN=kaeriuchi.example.jp     # かえりうち用のサブドメイン
 export KAERIUCHI_ALERT_EMAIL=you@example.jp      # 費用とアラームの知らせの宛先
 export KAERIUCHI_OPERATOR_NAME="（あなたの名前）"        # 同意の文とプライバシーポリシーに出す運営者の名前（個人）
-export BEDROCK_MODEL_ANALYZE=anthropic.claude-...   # 東京で使えるモデル ID（apac. などで始まるものは使わない）
-export BEDROCK_MODEL_GENERATE=anthropic.claude-...
-export BEDROCK_MODEL_VERIFY=anthropic.claude-...
-export BEDROCK_MODEL_GRADE=anthropic.claude-...
+export BEDROCK_MODEL_ANALYZE=qwen.qwen3-vl-235b-a22b   # 評価で決めたモデル（リージョンをまたぐ ID は jp. だけ使える）
+export BEDROCK_MODEL_GENERATE=jp.amazon.nova-2-lite-v1:0
+export BEDROCK_MODEL_VERIFY=qwen.qwen3-vl-235b-a22b
+export BEDROCK_MODEL_GRADE=qwen.qwen3-vl-235b-a22b
+export BEDROCK_REASONING_GENERATE=low               # 答える前に考える量（使えないモデルでは無視される。書かなければ off）
 ```
 
 いまのプロファイルのアカウントが `KAERIUCHI_AWS_ACCOUNT` と違うときは、デプロイは止まります（社用と個人用の取り違えを防ぐため）。
@@ -94,7 +95,7 @@ pnpm run deploy:beta
 | `cdk deploy` が証明書のところで止まる | NS が反映されていない（2-2） |
 | ログインのメールが届かない | SES の試しの状態（2-3）。迷惑メールのフォルダ。SES の「抑制リスト」 |
 | タスクがすぐ止まる | `migrate` のログ（データベースにつながらない・移行の失敗）。`app` のログ（設定の不足は起動のときにエラーで出る） |
-| AI が使えない | `/api/health/ready`。Bedrock のモデルの許可・呼び出しの記録の設定 |
+| AI が使えない | `/api/health/ready`。Bedrock のモデルを1回呼び出したか（Qwen など）・呼び出しの記録の設定 |
 
 ## 6. 消すとき
 

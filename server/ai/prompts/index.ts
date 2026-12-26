@@ -57,6 +57,28 @@ const ROLE_TEXT: Record<ProblemRole, string> = {
   stretch: "確認問題（同じポイントを、少しだけ発展させた問題）",
 };
 
+/** 同時に作るほかの問題と重ならないように、役割ごとに違う候補を選ばせる */
+const PICK: Record<ProblemRole, number> = {
+  "same-type": 1,
+  focus: 2,
+  stretch: 3,
+};
+
+/**
+ * 検証役に見せる、答え方の形式。正解が書いてある項目（acceptable・model）は渡さない。
+ * 渡すと、検証役が解かずに書き写せてしまい、検証にならない。
+ */
+function shownFormat(f: ProblemDraft["format"]) {
+  switch (f.kind) {
+    case "text":
+      return { kind: f.kind };
+    case "self-check":
+      return { kind: f.kind, note: "手で書く問題。書く文字を答える" };
+    default:
+      return f;
+  }
+}
+
 /** 手で入れた間違いの、間違いのタイプを判定する（BR-45-1、§3） */
 export const classifyPrompt: Prompt<
   Omit<ClassifyInput, "mistakeTypeCatalog"> & {
@@ -88,17 +110,22 @@ export const classifyPrompt: Prompt<
 export const generatePrompt: Prompt<
   Omit<GenerateInput, "roles"> & { role: ProblemRole }
 > = {
-  id: "generate@3",
+  id: "generate@5",
   system: `${COMMON_RULES}
 
 あなたの役割：子どもが間違えた問題と、その間違いのタイプから、専用の練習問題（かえりうち問題）を1問作ります。
 - 指定された種類の問題を、problems に1問だけ入れてください。
 - 言葉づかい、漢字、数の大きさは、学年に合わせてください。
 - 正しい答えが1つに決まる問題にしてください。選択式なら、正解は1つだけにしてください。
+- 元の問題をそのまま出さないでください。数字や語句を必ず変えてください。
+- 空欄に言葉を入れる問題は、問題文だけを見て答えが1つに決まるように、手がかりを必ず書いてください（例：英語の動詞の形を答える問題なら「He (　) to school every day. (go)」のように、元の形をかっこで書く）。
 - 数で答える問題で、答えの形に決まりがあるとき（約分して答える、小数で答える、帯分数で答える）は、問題文にそれを書き、format.condition に reduced・decimal・mixed を入れてください。決まりがなければ condition は入れないでください。
 - 間違いのタイプが「約分を忘れる」のように答えの形に関わるときは、その形が必要な問題にしてください。
 - 計算の問題は、できるだけ「1/3 + 1/4 = ?」のように、式と「= ?」だけの問題文にしてください。
 - 短い文で答える問題は、同じ意味の答え（ひらがな、漢字、別の言い方）を format.acceptable に入れてください。
+- answer には、いちばんふつうの書き方を1つだけ入れてください。数で答える問題（方程式も）の answer は、「x = 6」ではなく「6」のように数だけにしてください。
+- 漢字の読みの問題は、読ませる漢字を「」で囲んで問題文に必ず書いてください。
+- 日本語の漢字だけを使ってください（中国語の簡体字は使わないでください）。
 - ヒントは2段階までにし、答えをそのまま書かないでください。
 - 子どもの名前、学校名など、個人を表す言葉は使わないでください。
 - ruby には、問題文・ヒント・解説・選択肢に出てくる、漢字を含む語と、その文の中での読み（ひらがな）を入れてください（例：{"word":"分母","reading":"ぶんぼ"}）。学年で習っていない漢字の語を優先し、30語までにしてください。答えには付けないでください。`,
@@ -106,6 +133,7 @@ export const generatePrompt: Prompt<
     [
       `学年：${GRADE_LABELS[grade]}`,
       `作る問題の種類：${ROLE_TEXT[role]}（role は ${role}）`,
+      `題材（数字の組・語句）の候補を3つ考え、${PICK[role]}番目を使ってください。候補は出力しないでください。`,
       `モード：${mode === "revisit" ? "再来（前とは違う問題にする）" : "初回"}`,
       `間違いのタイプ：${analysis.mistakeTypeId}`,
       ...(avoid.length > 0
@@ -128,18 +156,18 @@ export const solvePrompt: Prompt<{
   problem: Omit<ProblemDraft, "answer" | "explanation">;
   grade: Grade;
 }> = {
-  id: "solve@2",
+  id: "solve@4",
   system: `${COMMON_RULES}
 
 あなたの役割：検証役として、渡された問題を自分で解き、正しい答えを返します。
 - 答えは、問題の答え方の形式に合わせてください（数値なら数値、選択式なら選択肢の文字そのもの、並べ替えなら単語を正しい順に空白でつないだ文）。
-- 正しい答えが1つに決まらない問題、問題として成り立っていない問題なら、answer を空にしてください。
+- 正しい答えが1つに決まらない問題、問題として成り立っていない問題（文字が化けている、空欄に入る言葉の手がかりがなく、ほかの言葉でも成り立つ など）なら、answer を空にしてください。
 - appropriate には、この問題が日本の小中学生向けとして適切か（不適切な言葉や話題、個人を表す言葉がないか）を入れてください。`,
   user: ({ problem, grade }) =>
     [
       `学年：${GRADE_LABELS[grade]}`,
       `問題：${problem.prompt}`,
-      `答え方の形式：${JSON.stringify(problem.format)}`,
+      `答え方の形式：${JSON.stringify(shownFormat(problem.format))}`,
     ].join("\n"),
 };
 

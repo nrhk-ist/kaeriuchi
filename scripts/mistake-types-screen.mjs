@@ -2,9 +2,13 @@
 // 例や単元まで画面に入れると、JavaScript の大きさの予算（200KB）を超えそうになるため。
 //   node scripts/mistake-types-screen.mjs
 // 一覧を直したら、これを実行する（mistake-types.test.ts が、ずれていないかを確かめる）。
-import { readFileSync, writeFileSync } from "node:fs";
 
-const dir = new URL("../content/mistake-types/", import.meta.url).pathname;
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const dir = fileURLToPath(
+  new URL("../content/mistake-types/", import.meta.url),
+);
 const subjects = ["math", "japanese", "english", "science", "social"];
 const types = subjects.flatMap((s) =>
   JSON.parse(readFileSync(`${dir}${s}.json`, "utf8")).types.map(

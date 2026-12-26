@@ -20,7 +20,7 @@ import type * as secrets from "aws-cdk-lib/aws-secretsmanager";
 import type * as ses from "aws-cdk-lib/aws-ses";
 import * as wafv2 from "aws-cdk-lib/aws-wafv2";
 import type { Construct } from "constructs";
-import { type EnvConfig, REGION } from "./config";
+import { type EnvConfig, JP_REGIONS, REGION } from "./config";
 import { ADMIN_USER, APP_USER, DB_NAME } from "./data";
 
 /** イメージの中の、RDS の証明書の束（Dockerfile で入れる） */
@@ -49,7 +49,7 @@ export interface AppDeps {
 /**
  * App：ALB（HTTPS）・ECS（Fargate・Graviton）・証明書・アプリの権限・毎日の削除。
  * - タスクの中で、移行（db-migrate）が終わってからアプリが起動する（同じイメージ・管理用のパスワードは移行のコンテナだけ）
- * - アプリの権限は最小：東京の決まったモデルの Bedrock・この送信元の SES だけ
+ * - アプリの権限は最小：日本の中の決まったモデルの Bedrock・この送信元の SES だけ
  */
 export class AppStack extends Stack {
   readonly cluster: ecs.Cluster;
@@ -82,21 +82,55 @@ export class AppStack extends Stack {
     // アプリが使う AWS の権限（タスクのロール）
     const taskRole = new iam.Role(this, "TaskRole", {
       assumedBy: new iam.ServicePrincipal("ecs-tasks.amazonaws.com"),
-      description: "kaeriuchi app: Bedrock (Tokyo models) and SES only",
+      description: "kaeriuchi app: Bedrock (Japan only) and SES only",
     });
     const models = [...new Set(Object.values(config.bedrockModels))];
-    taskRole.addToPolicy(
-      new iam.PolicyStatement({
-        sid: "InvokeKaeriuchiModelsInTokyoOnly",
-        actions: [
-          "bedrock:InvokeModel",
-          "bedrock:InvokeModelWithResponseStream",
-        ],
-        resources: models.map(
-          (m) => `arn:aws:bedrock:${REGION}::foundation-model/${m}`,
-        ),
-      }),
-    );
+    const invoke = [
+      "bedrock:InvokeModel",
+      "bedrock:InvokeModelWithResponseStream",
+    ];
+    const tokyoModels = models.filter((m) => !m.startsWith("jp."));
+    if (tokyoModels.length > 0)
+      taskRole.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "InvokeKaeriuchiModelsInTokyoOnly",
+          actions: invoke,
+          resources: tokyoModels.map(
+            (m) => `arn:aws:bedrock:${REGION}::foundation-model/${m}`,
+          ),
+        }),
+      );
+    // "jp."：プロファイルと、その先の東京・大阪のモデルの両方の許可が要る。
+    // モデルは、このプロファイルを通したときだけ呼べる
+    const jpModels = models.filter((m) => m.startsWith("jp."));
+    if (jpModels.length > 0) {
+      const profiles = jpModels.map(
+        (m) =>
+          `arn:aws:bedrock:${REGION}:${this.account}:inference-profile/${m}`,
+      );
+      taskRole.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "InvokeKaeriuchiJapanProfiles",
+          actions: invoke,
+          resources: profiles,
+        }),
+      );
+      taskRole.addToPolicy(
+        new iam.PolicyStatement({
+          sid: "InvokeKaeriuchiModelsThroughJapanProfiles",
+          actions: invoke,
+          resources: jpModels.flatMap((m) =>
+            JP_REGIONS.map(
+              (r) =>
+                `arn:aws:bedrock:${r}::foundation-model/${m.slice("jp.".length)}`,
+            ),
+          ),
+          conditions: {
+            StringEquals: { "bedrock:InferenceProfileArn": profiles },
+          },
+        }),
+      );
+    }
     taskRole.addToPolicy(
       new iam.PolicyStatement({
         sid: "ReadInvocationLoggingSettings",
@@ -177,6 +211,10 @@ export class AppStack extends Stack {
         BEDROCK_MODEL_GENERATE: config.bedrockModels.generate,
         BEDROCK_MODEL_VERIFY: config.bedrockModels.verify,
         BEDROCK_MODEL_GRADE: config.bedrockModels.grade,
+        BEDROCK_REASONING_ANALYZE: config.bedrockReasoning.analyze,
+        BEDROCK_REASONING_GENERATE: config.bedrockReasoning.generate,
+        BEDROCK_REASONING_VERIFY: config.bedrockReasoning.verify,
+        BEDROCK_REASONING_GRADE: config.bedrockReasoning.grade,
       },
       secrets: {
         DATABASE_PASSWORD: ecs.Secret.fromSecretsManager(deps.appSecret),

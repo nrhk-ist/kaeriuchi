@@ -13,6 +13,9 @@ export interface BedrockModels {
   grade: string;
 }
 
+/** 答える前に考える量（対応していないモデルでは、アプリが無視する） */
+export type BedrockReasoning = Record<keyof BedrockModels, string>;
+
 export interface EnvConfig {
   /** スタックの名前の頭（例：KaeriuchiBeta） */
   name: string;
@@ -38,6 +41,7 @@ export interface EnvConfig {
   /** 費用の知らせ（USD。AWS Budgets は USD で数える。β版は 1万円 ≒ 65 USD） */
   budgetUsd: number;
   bedrockModels: BedrockModels;
+  bedrockReasoning: BedrockReasoning;
   /** ECR のイメージのタグ（git のコミット） */
   imageTag: string;
 }
@@ -52,7 +56,11 @@ export const BETA_DEFAULTS = {
   budgetUsd: 65,
 } as const satisfies Partial<EnvConfig>;
 
-const CROSS_REGION_PREFIX = /^(us|eu|apac|jp|global|au|ca)\./i;
+/** 国外で処理されることがあるもの。日本の中（東京・大阪）だけの "jp." は使える（BR-U2-2） */
+const OVERSEAS_PREFIX = /^(?!jp\.)([a-z]{2}|us-gov|apac|global)\./i;
+
+/** "jp." のモデルが処理されるリージョン（東京・大阪） */
+export const JP_REGIONS = [REGION, "ap-northeast-3"] as const;
 
 /** 環境変数から β版の設定を作る。足りなければ、何が足りないかを出して止める */
 export function betaConfigFromEnv(
@@ -69,12 +77,19 @@ export function betaConfigFromEnv(
     verify: need("BEDROCK_MODEL_VERIFY"),
     grade: need("BEDROCK_MODEL_GRADE"),
   };
-  // リージョンをまたぐ推論のプロファイルは使わない（BR-U2-2。アプリの設定と同じ確認）
+  // アプリの設定（server/config.ts）と同じ確認。デプロイしてから起動に失敗するのを防ぐ
   for (const id of Object.values(models))
-    if (CROSS_REGION_PREFIX.test(id))
+    if (OVERSEAS_PREFIX.test(id))
       throw new Error(
-        `リージョンをまたぐ推論のプロファイルは使いません: ${id}`,
+        `国外で処理されることがあるモデル ID は使いません（リージョンをまたぐものは "jp." だけ）: ${id}`,
       );
+  const reasoningOf = (role: keyof BedrockModels) => {
+    const key = `BEDROCK_REASONING_${role.toUpperCase()}`;
+    const v = env[key]?.trim() || "off";
+    if (!["off", "low", "medium"].includes(v))
+      throw new Error(`${key} は off・low・medium のどれかです: ${v}`);
+    return v;
+  };
   const config: EnvConfig = {
     ...BETA_DEFAULTS,
     account: need("KAERIUCHI_AWS_ACCOUNT"),
@@ -82,6 +97,12 @@ export function betaConfigFromEnv(
     alertEmail: need("KAERIUCHI_ALERT_EMAIL"),
     operatorName: need("KAERIUCHI_OPERATOR_NAME"),
     bedrockModels: models,
+    bedrockReasoning: {
+      analyze: reasoningOf("analyze"),
+      generate: reasoningOf("generate"),
+      verify: reasoningOf("verify"),
+      grade: reasoningOf("grade"),
+    },
     imageTag: env.KAERIUCHI_IMAGE_TAG?.trim() || "bootstrap",
   };
   // いまの認証情報（AWS_PROFILE）のアカウントが、指定したアカウントと違えば止める（社用と個人用の取り違えを防ぐ）。

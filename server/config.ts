@@ -1,13 +1,24 @@
 import { z } from "zod";
+import { canReason } from "./ai/models";
 
-/** 処理するリージョンは東京だけ（U2-PRIV-4・BR-U2-2） */
+/** 呼び出す先は東京だけ（U2-PRIV-4・BR-U2-2） */
 export const ALLOWED_AI_REGION = "ap-northeast-1";
 
 /**
- * リージョンをまたぐ推論のプロファイル（"apac." "global." などで始まる ID）は使わない。
- * 国外で処理されることがあるため（BR-U2-2）。
+ * リージョンをまたぐ推論のプロファイルは、日本の中（東京・大阪）だけで処理する "jp." だけを使う。
+ * "apac." "global." などは、国外で処理されることがあるため使わない（BR-U2-2）。
  */
-const CROSS_REGION_PREFIX = /^(us|eu|apac|jp|global|au|ca)\./i;
+const OVERSEAS_PREFIX = /^(?!jp\.)([a-z]{2}|us-gov|apac|global)\./i;
+
+/**
+ * 答える前に考える量（Nova 2 と、いまの Claude）。考えた分も出力のトークンとして費用がかかる。
+ * "high" は出力の上限を付けられず、時間と費用が読めないため使わない。
+ */
+const Reasoning = z.preprocess(
+  (v) => (v === "" ? undefined : v),
+  z.enum(["off", "low", "medium"]).default("off"),
+);
+export type ReasoningEffort = z.infer<typeof Reasoning>;
 
 const optionalString = z
   .string()
@@ -47,6 +58,10 @@ const Env = z.object({
   BEDROCK_MODEL_GENERATE: optionalString,
   BEDROCK_MODEL_VERIFY: optionalString,
   BEDROCK_MODEL_GRADE: optionalString,
+  BEDROCK_REASONING_ANALYZE: Reasoning,
+  BEDROCK_REASONING_GENERATE: Reasoning,
+  BEDROCK_REASONING_VERIFY: Reasoning,
+  BEDROCK_REASONING_GRADE: Reasoning,
   /** 呼び出しの記録の保存期間の上限（日）。これより長ければ警告する */
   BEDROCK_LOG_RETENTION_MAX_DAYS: z.coerce
     .number()
@@ -100,7 +115,9 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
     );
   if (config.AUTH_PROVIDER === "native" && !config.MAIL_FROM)
     throw new Error("AUTH_PROVIDER=native のときは MAIL_FROM が要ります");
-  if (config.AI_PROVIDER === "bedrock") bedrockModels(config);
+  if (config.AI_PROVIDER === "bedrock") {
+    bedrockModels(config);
+  }
   return config;
 }
 
@@ -108,7 +125,7 @@ export function parseConfig(env: Record<string, string | undefined>): Config {
 export function bedrockModels(config: Config): BedrockModels {
   if (config.AWS_REGION !== ALLOWED_AI_REGION) {
     throw new Error(
-      `AI の処理は東京リージョン（${ALLOWED_AI_REGION}）だけで行います: AWS_REGION=${config.AWS_REGION}`,
+      `AI の呼び出しは東京リージョン（${ALLOWED_AI_REGION}）だけで行います: AWS_REGION=${config.AWS_REGION}`,
     );
   }
   const models = {
@@ -123,15 +140,33 @@ export function bedrockModels(config: Config): BedrockModels {
   if (missing.length > 0) {
     throw new Error(`Bedrock のモデル ID が足りません: ${missing.join(", ")}`);
   }
-  const crossRegion = Object.values(models).filter((id) =>
-    CROSS_REGION_PREFIX.test(id ?? ""),
+  const overseas = Object.values(models).filter((id) =>
+    OVERSEAS_PREFIX.test(id ?? ""),
   );
-  if (crossRegion.length > 0) {
+  if (overseas.length > 0) {
     throw new Error(
-      `リージョンをまたぐ推論のプロファイルは使いません（国外で処理されることがあるため）: ${crossRegion.join(", ")}`,
+      `国外で処理されることがあるモデル ID は使いません（リージョンをまたぐものは "jp." だけ）: ${overseas.join(", ")}`,
     );
   }
   return models as BedrockModels;
+}
+
+/**
+ * 役割ごとの、答える前に考える量。
+ * 対応していないモデルでは off にする（モデル ID だけを書き換えれば、モデルを替えられるように）
+ */
+export function bedrockReasoning(
+  config: Config,
+): Record<keyof BedrockModels, ReasoningEffort> {
+  const models = bedrockModels(config);
+  const effort = (role: keyof BedrockModels, wanted: ReasoningEffort) =>
+    canReason(models[role]) ? wanted : "off";
+  return {
+    analyze: effort("analyze", config.BEDROCK_REASONING_ANALYZE),
+    generate: effort("generate", config.BEDROCK_REASONING_GENERATE),
+    verify: effort("verify", config.BEDROCK_REASONING_VERIFY),
+    grade: effort("grade", config.BEDROCK_REASONING_GRADE),
+  };
 }
 
 let cached: Config | undefined;
