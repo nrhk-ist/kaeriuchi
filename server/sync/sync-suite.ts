@@ -158,9 +158,9 @@ export function syncSuite(name: string, makeStore: () => Promise<SyncStore>) {
         updatedAt: "2026-11-15T02:00:00.000Z",
         rules: { c1: { dailyMistakeLimit: 5 } },
       });
-      expect((s?.payload as { rules: object }).rules).not.toHaveProperty(
-        "ghost",
-      );
+      expect(
+        (s?.payload as { rules: object } | undefined)?.rules,
+      ).not.toHaveProperty("ghost");
     });
 
     it("子どもの PIN のハッシュは入れない", async () => {

@@ -164,6 +164,7 @@ export function computeInsights(
 
   const earliest = addDays(thisWeek, -7 * (weeks - 1));
   const firstWeek = firstDay ? weekStartOf(firstDay) : thisWeek;
+  // biome-ignore lint/complexity/useMathMinMax: 日付の文字列の比較なので、Math.max は使えない
   const calStart = firstWeek > earliest ? firstWeek : earliest;
   const battlesOn = new Map<string, number>();
   for (const r of mine) battlesOn.set(r.day, (battlesOn.get(r.day) ?? 0) + 1);

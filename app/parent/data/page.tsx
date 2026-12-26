@@ -16,7 +16,7 @@ import {
   deleteChild,
   exportData,
 } from "@/client/store/repo";
-import { syncNow } from "@/client/sync/engine";
+import { syncNow } from "@/client/sync/status";
 import { useAppState } from "@/components/app-state";
 import { useReauth } from "@/components/auth/reauth";
 import { ParentGuard } from "@/components/parent-guard";

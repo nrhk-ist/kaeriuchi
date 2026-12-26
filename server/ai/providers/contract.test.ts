@@ -307,19 +307,16 @@ describe("Bedrock のアダプター", () => {
 });
 
 describe("Mock の教科ごとの答え", () => {
-  it.each([
-    "math",
-    "english",
-    "japanese",
-    "science",
-    "social",
-  ] as const)("%s", async (subject) => {
-    const r = await createMockProvider().analyzeMistake(
-      { image, grade: "e5", subjectHint: subject, mistakeTypeCatalog: [] },
-      ctx,
-    );
-    expect(r.value.subject).toBe(subject);
-  });
+  it.each(["math", "english", "japanese", "science", "social"] as const)(
+    "%s",
+    async (subject) => {
+      const r = await createMockProvider().analyzeMistake(
+        { image, grade: "e5", subjectHint: subject, mistakeTypeCatalog: [] },
+        ctx,
+      );
+      expect(r.value.subject).toBe(subject);
+    },
+  );
 
   it("教科がなければ算数。出した問題は避ける。知らない問題は空の答え。間違いも判定する", async () => {
     const p = createMockProvider();

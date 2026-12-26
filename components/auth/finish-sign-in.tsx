@@ -4,7 +4,7 @@ import { useState } from "react";
 import { type SignedIn, signOut } from "@/client/auth/api";
 import { useNav } from "@/client/pwa/navigate";
 import { adoptAccount, deleteAllLocalData } from "@/client/store/repo";
-import { syncNow } from "@/client/sync/engine";
+import { syncNow } from "@/client/sync/status";
 import { Button } from "@/components/ui";
 
 /**

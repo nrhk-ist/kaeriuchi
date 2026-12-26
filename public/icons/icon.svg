@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>かえりうち</title>
   <rect width="512" height="512" rx="96" fill="#c2410c"/>
   <circle cx="256" cy="270" r="150" fill="#fffaf0"/>
   <circle cx="205" cy="245" r="22" fill="#1f2937"/>

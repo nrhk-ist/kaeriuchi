@@ -9,61 +9,29 @@ import {
   type SyncChange,
   type SyncResponse,
 } from "@/shared/sync";
+import {
+  isSignedOut,
+  meta,
+  SIGNED_OUT,
+  STATUS,
+  type SyncOutcome,
+  type SyncStatus,
+} from "./status";
 
 /**
  * 同期（U8 §4・nfr-design.md §4）。送信待ちを送り、クラウドの変更を端末に入れる。
  * 画面の操作を止めないように裏で動き、失敗したら間隔をあけてやり直す（U8-PERF-2）。
  * 子どもの画面には何も出さない。状態は保護者メニューで見る。
+ * 画面からは、このファイルを直接読み込まない（client/sync/status.ts の syncNow を使う。最初に読み込む JavaScript を軽くするため・U1-PERF-2）。
  */
 
 const CURSOR = "sync-cursor";
-const STATUS = "sync-status";
 const INITIALIZED = "sync-initialized";
-export const SIGNED_OUT = "signed-out";
-
-export interface SyncStatus {
-  /** 最後に同期できた日（時刻は残さない・NFR-P11） */
-  lastSyncedDay?: string;
-  /** 続けて失敗した回数 */
-  failures: number;
-}
-
-export type SyncOutcome =
-  | "ok"
-  | "offline"
-  | "not-linked"
-  | "signed-out"
-  | "failed";
 
 type Fetch = typeof fetch;
 
 const localDay = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-async function meta<T>(db: KaeriuchiDB, key: string): Promise<T | undefined> {
-  return (await db.meta.get(key))?.value as T | undefined;
-}
-
-export async function getSyncStatus(): Promise<
-  SyncStatus & { pending: number; signedOut: boolean }
-> {
-  const db = getDB();
-  const status = (await meta<SyncStatus>(db, STATUS)) ?? { failures: 0 };
-  return {
-    ...status,
-    pending: await db.outbox.count(),
-    signedOut: (await meta<boolean>(db, SIGNED_OUT)) === true,
-  };
-}
-
-/** ログインし直したら、ログアウトの印を消す */
-export async function clearSignedOut() {
-  await getDB().meta.delete(SIGNED_OUT);
-}
-
-export async function isSignedOut(): Promise<boolean> {
-  return (await meta<boolean>(getDB(), SIGNED_OUT)) === true;
-}
 
 /* ---------- 送るもの ---------- */
 
@@ -77,6 +45,7 @@ const { stripChild, stripGuardian } = {
     ...g
   }: Guardian) => g,
 };
+
 export { stripChild, stripGuardian };
 
 /**
@@ -309,11 +278,6 @@ async function run(fetchFn: Fetch): Promise<SyncOutcome> {
     });
     return "failed";
   }
-}
-
-/** 失敗が続いたときの、次にやり直すまでの時間（5秒から倍にして、最大 5分） */
-export function retryDelay(failures: number): number {
-  return Math.min(5 * 60_000, 5_000 * 2 ** Math.max(0, failures - 1));
 }
 
 /** テスト用 */

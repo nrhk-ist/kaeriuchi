@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { useNav } from "@/client/pwa/navigate";
 import { getGuardian, listChildren } from "@/client/store/repo";
-import { isSignedOut } from "@/client/sync/engine";
+import { isSignedOut } from "@/client/sync/status";
 import { needsConsent } from "@/domain/consent";
 import type { ChildProfile, Guardian } from "@/shared/schemas";
 import { useAppState } from "./app-state";

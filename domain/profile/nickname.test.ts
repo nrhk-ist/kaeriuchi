@@ -46,21 +46,18 @@ describe("checkNickname（BR-1.2〜1.4）", () => {
 });
 
 describe("looksLikeRealName（やさしく確認するだけ）", () => {
-  it.each([
-    "山田太郎",
-    "田中 花子",
-    "ゆうとくん",
-    "さくらちゃん",
-  ])("%s は本名らしい", (name) => {
-    expect(looksLikeRealName(name)).toBe(true);
-  });
-  it.each([
-    "ほのおのきつね",
-    "さんすうマスター",
-    "Kitsune",
-  ])("%s は本名らしくない", (name) => {
-    expect(looksLikeRealName(name)).toBe(false);
-  });
+  it.each(["山田太郎", "田中 花子", "ゆうとくん", "さくらちゃん"])(
+    "%s は本名らしい",
+    (name) => {
+      expect(looksLikeRealName(name)).toBe(true);
+    },
+  );
+  it.each(["ほのおのきつね", "さんすうマスター", "Kitsune"])(
+    "%s は本名らしくない",
+    (name) => {
+      expect(looksLikeRealName(name)).toBe(false);
+    },
+  );
   it("本名らしくても保存は止めない", () => {
     const r = checkNickname("山田太郎");
     expect(r.error).toBeUndefined();
