@@ -88,10 +88,15 @@ SES のコンソール（東京リージョン）→「アカウントダッシ�
 
 ## 3. デプロイ（毎回）
 
-1. GitHub の「Actions」→「Deploy」→「Run workflow」を押す（ブランチは `main`、手順は `deploy`）
-2. 「Review deployments」で `beta` を選んで承認する
+**PR を `main` にマージすると、自動で始まります**（文書だけの変更では始まりません）。やり直すときは「Actions」→「Deploy」→「Run workflow」で `deploy` を選びます。
 
-あとは自動で進みます。
+初めの1回だけは、手で始めます。うまくいったら、次でマージのたびに動くようにします。
+
+```bash
+gh variable set DEPLOY_ON_MERGE --body true --repo norinorinoripee/kaeriuchi
+```
+
+進む順番は次のとおりです。
 
 1. NS が反映されているかを確かめ、イメージの置き場所（ECR）を用意する
 2. アプリのイメージを作り、コミットの番号のタグで送る（同じものがあれば作らない）
