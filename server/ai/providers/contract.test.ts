@@ -162,7 +162,7 @@ describe.each(providers)("AIProvider の契約：%s", (_name, make) => {
     expect(r.usage.model).toBeTruthy();
   });
 
-  it("generateCounterProblems は、頼んだ役割の順に1問ずつ返す", async () => {
+  it("generateCounterProblems は、頼んだ役割を1問ずつ返す", async () => {
     const out: ProblemDraft[] = [];
     for await (const { value } of p.generateCounterProblems(
       {
@@ -176,7 +176,11 @@ describe.each(providers)("AIProvider の契約：%s", (_name, make) => {
     )) {
       out.push(ProblemDraft.parse(value));
     }
-    expect(out.map((q) => q.role)).toEqual(["same-type", "focus", "stretch"]);
+    expect(out.map((q) => q.role).sort()).toEqual([
+      "focus",
+      "same-type",
+      "stretch",
+    ]);
   });
 
   it("classifyMistake は ClassifyResult の形を返す", async () => {
@@ -563,6 +567,28 @@ describe("モデルごとの頼み方", () => {
       bedrockWith(QWEN).gradeFreeText(gradeInput, ctx),
     ).rejects.toThrow(/途中で切れました/);
   });
+});
+
+it("遅い問題を待たずに、できた問題から返す", async () => {
+  bedrockMock.reset();
+  bedrockMock.on(ConverseCommand).callsFake(async (input) => {
+    const slow = JSON.stringify(input.messages).includes("role は same-type");
+    await new Promise((r) => setTimeout(r, slow ? 40 : 1));
+    return toolResponse({ problems: [problem] });
+  });
+  const roles: string[] = [];
+  for await (const { value } of bedrockWith(NOVA).generateCounterProblems(
+    {
+      analysis,
+      grade: "e5",
+      roles: ["same-type", "focus"],
+      mode: "first",
+      avoid: [],
+    },
+    ctx,
+  ))
+    roles.push(value.role);
+  expect(roles).toEqual(["focus", "same-type"]);
 });
 
 describe("検証役に正解を見せない", () => {

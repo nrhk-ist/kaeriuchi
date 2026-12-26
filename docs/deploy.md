@@ -25,10 +25,10 @@ export KAERIUCHI_AWS_ACCOUNT=123456789012        # 個人のアカウントの�
 export KAERIUCHI_DOMAIN=kaeriuchi.example.jp     # かえりうち用のサブドメイン
 export KAERIUCHI_ALERT_EMAIL=you@example.jp      # 費用とアラームの知らせの宛先
 export KAERIUCHI_OPERATOR_NAME="（あなたの名前）"        # 同意の文とプライバシーポリシーに出す運営者の名前（個人）
-export BEDROCK_MODEL_ANALYZE=jp.amazon.nova-2-lite-v1:0   # 評価で決めたモデル（リージョンをまたぐ ID は jp. だけ使える）
+export BEDROCK_MODEL_ANALYZE=qwen.qwen3-vl-235b-a22b   # 評価で決めたモデル（リージョンをまたぐ ID は jp. だけ使える）
 export BEDROCK_MODEL_GENERATE=jp.amazon.nova-2-lite-v1:0
 export BEDROCK_MODEL_VERIFY=qwen.qwen3-vl-235b-a22b
-export BEDROCK_MODEL_GRADE=jp.amazon.nova-2-lite-v1:0
+export BEDROCK_MODEL_GRADE=qwen.qwen3-vl-235b-a22b
 export BEDROCK_REASONING_GENERATE=low               # 答える前に考える量（Nova 2 だけ。書かなければ off）
 ```
 

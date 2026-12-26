@@ -296,9 +296,9 @@ export function createBedrockProvider(
     },
 
     async *generateCounterProblems(input, ctx) {
-      // 役割ごとに1問ずつ、同時に作る。1問目は、1問目の呼び出しが終わればすぐ返す（U45-PERF-1）
+      // 役割ごとに1問ずつ、同時に作る。できた問題から、すぐ返す（U45-PERF-1）
       const { roles, ...rest } = input;
-      const calls = roles.map((role) =>
+      const calls = roles.map((role, i) =>
         callTool(
           "generate",
           generatePrompt,
@@ -307,16 +307,19 @@ export function createBedrockProvider(
           ctx,
         )
           .then(({ value, usage }) => ({
+            i,
             ok: true as const,
             value: { ...value.problems[0], role },
             usage,
           }))
-          .catch((error: unknown) => ({ ok: false as const, error })),
+          .catch((error: unknown) => ({ i, ok: false as const, error })),
       );
       let failures = 0;
       let lastError: unknown;
-      for (const call of calls) {
-        const r = await call;
+      const waiting = new Map(calls.map((call, i) => [i, call]));
+      while (waiting.size > 0) {
+        const r = await Promise.race(waiting.values());
+        waiting.delete(r.i);
         if (r.ok) yield { value: r.value, usage: r.usage };
         else {
           failures++;

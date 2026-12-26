@@ -226,6 +226,37 @@ describe("問題の生成と検証（BR-45-2）", () => {
     expect(reasons).toEqual(["duplicate", "duplicate"]);
   });
 
+  it("答えが1つに決まらない形の問題は出さない", async () => {
+    const text = (prompt: string) =>
+      p({
+        prompt,
+        answer: "reads",
+        format: { kind: "text", acceptable: ["reads"] },
+      });
+    const f = fake({
+      rounds: [
+        [
+          text("She (　) a book every evening."),
+          text("関係のある器官は次のうちどれですか。"),
+          text("She (　) a book on Sundays. (read)"),
+        ],
+        [],
+      ],
+    });
+    const { problems, reasons } = await run(f, {
+      ...input,
+      analysis: {
+        ...analysis,
+        subject: "english",
+        mistakeTypeId: "english.verb.third-person-s",
+      },
+    });
+    expect(problems.map((q) => q.prompt)).toEqual([
+      "She (　) a book on Sundays. (read)",
+    ]);
+    expect(reasons).toEqual(["underspecified", "underspecified"]);
+  });
+
   it("簡体字や文字化けのある問題は出さない", async () => {
     const f = fake({
       rounds: [

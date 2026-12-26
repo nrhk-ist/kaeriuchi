@@ -75,7 +75,7 @@ export interface AIProvider {
     ctx: CallContext,
   ): Promise<WithUsage<ClassifyResult>>;
 
-  /** 問題を、roles の順に1問ずつ返す */
+  /** 問題を、roles の役割ごとに1問ずつ、できたものから返す（順番は決まらない） */
   generateCounterProblems(
     input: GenerateInput,
     ctx: CallContext,

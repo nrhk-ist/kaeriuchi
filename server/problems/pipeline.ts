@@ -39,6 +39,7 @@ export type RejectReason =
   | "invalid_shape"
   | "duplicate"
   | "garbled"
+  | "underspecified"
   | "blocked_word"
   | "pii"
   | "inappropriate"
@@ -87,6 +88,22 @@ function shapeOk(p: ProblemDraft): boolean {
     default:
       return true;
   }
+}
+
+/**
+ * 答えが1つに決まらない、よくある形か（検証役も同じ答えを思いつくと、通ってしまうため）。
+ * - 「次のうちどれ」と聞いているのに、選択肢がない
+ * - 英語の動詞・複数形の穴うめに、元の形の手がかりがない
+ */
+function underspecified(p: ProblemDraft, mistakeTypeId: string): boolean {
+  if (p.format.kind === "choice" || p.format.kind === "ordering") return false;
+  const text = p.prompt.normalize("NFKC");
+  if (/(次|下|以下)の(うち|中)/.test(text)) return true;
+  return (
+    /^english\.(verb|plural|progressive)\./.test(mistakeTypeId) &&
+    /\(\s*\)/.test(text) &&
+    !/\([^)]*[a-z][^)]*\)/i.test(text)
+  );
 }
 
 /** 同じ問題かを比べるための形（空白・かぎかっこ・文末の記号の違いは無視する） */
@@ -269,6 +286,10 @@ export async function* runPipeline(
         seen.push(value.prompt);
         if (isGarbled(visibleText(value))) {
           reject("garbled");
+          continue;
+        }
+        if (underspecified(value, input.analysis.mistakeTypeId)) {
+          reject("underspecified");
           continue;
         }
         const keys = sameProblemKeys(subject, value.prompt, value.answer);
