@@ -124,8 +124,8 @@ describe("問題の生成と検証（BR-45-2）", () => {
     ]);
     expect(problems[0].verification).toMatchObject({
       regenerations: 0,
-      promptVersion: "generate@4",
-      verifierPromptVersion: "solve@3",
+      promptVersion: "generate@5",
+      verifierPromptVersion: "solve@4",
       provider: "mock",
       model: "mock-generate",
       verifierModel: "mock-verify",
@@ -191,6 +191,88 @@ describe("問題の生成と検証（BR-45-2）", () => {
       choice.prompt,
       "1/5 + 1/2 = ?",
     ]);
+  });
+
+  it("言い回しだけ違う問題も、同じ問題として落とす", async () => {
+    const a = p({
+      prompt: "240km を時速 60km で走ると何時間？",
+      answer: "4",
+    });
+    const f = fake({
+      rounds: [
+        [a, { ...a, role: "focus", prompt: "240kmを、時速60kmで進むと？" }],
+        [],
+      ],
+    });
+    expect((await run(f)).reasons).toEqual(["duplicate"]);
+
+    const yomi = (prompt: string, answer: string) =>
+      p({ prompt, answer, format: { kind: "text", acceptable: [answer] } });
+    const g = fake({
+      rounds: [
+        [
+          yomi("「動物」の読みは？", "どうぶつ"),
+          yomi("次の読みを書こう。動物", "どうぶつ"),
+          yomi("「草」の読みは？", "くさ"),
+        ],
+        [],
+      ],
+    });
+    const { problems, reasons } = await run(g, {
+      ...input,
+      analysis: { ...analysis, subject: "japanese", correctAnswer: "くさ" },
+    });
+    expect(problems).toHaveLength(1);
+    expect(reasons).toEqual(["duplicate", "duplicate"]);
+  });
+
+  it("簡体字や文字化けのある問題は出さない", async () => {
+    const f = fake({
+      rounds: [
+        [
+          p({ explanation: "最简分数で答える" }),
+          p({ role: "focus", prompt: "〨らんを正しい形に" }),
+          stretch,
+        ],
+        [],
+      ],
+    });
+    const { problems, reasons } = await run(f);
+    expect(problems).toHaveLength(1);
+    expect(reasons).toEqual(["garbled", "garbled"]);
+  });
+
+  it("方程式の答えは「x = 6」でも数だけにして比べる", async () => {
+    const f = fake({
+      rounds: [
+        [
+          p({ prompt: "3x - 4 = x + 8 を解こう", answer: "x = 6" }),
+          choice,
+          stretch,
+        ],
+      ],
+      answers: { "3x - 4 = x + 8 を解こう": "ｘ＝６" },
+    });
+    const { problems } = await run(f);
+    expect(problems[0].answer).toBe("6");
+    expect(problems).toHaveLength(3);
+  });
+
+  it("画面に出す答えが間違っていれば、別の書き方の一覧に正解があっても出さない", async () => {
+    const f = fake({
+      rounds: [
+        [
+          p({
+            prompt: "「果物」の読みは？",
+            format: { kind: "text", acceptable: ["かもの", "くだもの"] },
+            answer: "かもの",
+          }),
+        ],
+        [],
+      ],
+      answers: { "「果物」の読みは？": "くだもの" },
+    });
+    expect((await run(f)).reasons).toEqual(["solver_mismatch"]);
   });
 
   it("作り直しても足りなければ、通った数で終える（2問なら戦える）", async () => {
@@ -296,7 +378,7 @@ describe("問題の生成と検証（BR-45-2）", () => {
       rounds: [[ordering, text, self, badOrdering]],
       answers: {
         光合成は: "x",
-        "光合成は？": "コウゴウセイ",
+        "光合成は？": "光合成",
         ならべかえ: "He goes to school",
       },
     });

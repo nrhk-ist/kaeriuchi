@@ -28,6 +28,8 @@ export interface WithUsage<T> {
 export interface CallContext {
   requestId: string;
   signal?: AbortSignal;
+  /** 出力の形が合わずやり直すとき、理由（項目の名前と種類だけ。中身は渡さない）を知らせる */
+  onInvalid?: (why: string) => void;
 }
 
 export interface AnalyzeInput {

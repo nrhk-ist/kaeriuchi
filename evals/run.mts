@@ -174,6 +174,9 @@ async function runGenerate(): Promise<{
     // 遅いのが「作る」と「確かめる」のどちらかを見分ける
     let generateMs = -1;
     const solveMs: number[] = [];
+    // 評価の例題だけなので、落とした理由がわかるように、検証役の答えも出す
+    const solved: string[] = [];
+    const invalid: string[] = [];
     const timed: AIProvider = {
       ...provider,
       async *generateCounterProblems(input, ctx) {
@@ -186,7 +189,11 @@ async function runGenerate(): Promise<{
       async solve(input, ctx) {
         const t = Date.now();
         try {
-          return await provider.solve(input, ctx);
+          const r = await provider.solve(input, ctx);
+          solved.push(
+            `${input.problem.prompt} → ${r.value.answer || "（空）"}`,
+          );
+          return r;
         } finally {
           solveMs.push(Date.now() - t);
         }
@@ -206,7 +213,11 @@ async function runGenerate(): Promise<{
           mode: s.mode ?? "first",
           avoid: [],
         },
-        { requestId: `eval-${s.id}`, signal: AbortSignal.timeout(30_000) },
+        {
+          requestId: `eval-${s.id}`,
+          signal: AbortSignal.timeout(30_000),
+          onInvalid: (w) => invalid.push(w),
+        },
         {
           onUsage: (_role, u: Usage) => {
             cost += estimateCostJpy(u) || 0;
@@ -230,7 +241,9 @@ async function runGenerate(): Promise<{
         firstGenerateMs: `${generateMs}`,
         solveMs: solveMs.join("/"),
         firstWithin10s: firstMs >= 0 && firstMs <= 10_000,
+        形の不一致: invalid.join(" ／ ") || "0",
         人の確認: problems.join(" ／ "),
+        検証役の答え: solved.join(" ／ "),
       };
       rows.push({
         id: s.id,
@@ -294,7 +307,10 @@ const md = [
   ...rows.map(
     (r) =>
       `| ${r.id} | ${r.ok ? "✓" : "✗"} | ${Object.entries(r.details)
-        .map(([k, v]) => `${k}:${v === true ? "✓" : v === false ? "✗" : v}`)
+        .map(
+          ([k, v]) =>
+            `${k}:${v === true ? "✓" : v === false ? "✗" : v.replace(/[|\n]/g, " ")}`,
+        )
         .join(" ")} | ${r.latencyMs}ms | ${r.costJpy}円 |`,
   ),
   "",

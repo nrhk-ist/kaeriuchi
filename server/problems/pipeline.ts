@@ -1,4 +1,4 @@
-import { gradeLocally, gradeNumber } from "@/domain/battle/grading";
+import { gradeNumber } from "@/domain/battle/grading";
 import {
   normalizeText,
   normalizeWords,
@@ -19,7 +19,7 @@ import type {
 } from "@/server/ai/schemas";
 import type { Grade } from "@/shared/constants";
 import type { GenerateLine, VerifiedProblem } from "@/shared/problem";
-import { checkSafety } from "./safety";
+import { checkSafety, visibleText } from "./safety";
 import { evaluateProblem } from "./verify/arith";
 
 /**
@@ -38,6 +38,7 @@ export { MIN_BATTLE_PROBLEMS as MIN_PROBLEMS } from "@/shared/problem";
 export type RejectReason =
   | "invalid_shape"
   | "duplicate"
+  | "garbled"
   | "blocked_word"
   | "pii"
   | "inappropriate"
@@ -91,13 +92,54 @@ function shapeOk(p: ProblemDraft): boolean {
 /** 同じ問題かを比べるための形（空白・かぎかっこ・文末の記号の違いは無視する） */
 const promptKey = (s: string) => normalizeText(s.replace(/[「」『』"“”]/g, ""));
 
+/**
+ * 同じ問題とみなす目印。文の言い回しが違っても、次のどれかが同じなら同じ問題とする。
+ * - 問題文（かっこの中の手がかりは除く）と答え
+ * - 出てくる数の並び（2つ以上）と答え（例：「240km を時速 60km」）
+ * - 国語の短い答え（例：どちらも「動物」の読み）
+ */
+function sameProblemKeys(
+  subject: MistakeAnalysis["subject"],
+  prompt: string,
+  answer: string,
+): string[] {
+  const text = prompt.normalize("NFKC");
+  const a = normalizeText(answer);
+  const keys = [
+    promptKey(text),
+    `${promptKey(text.replace(/\([^)]*\)/g, ""))}→${a}`,
+  ];
+  const numbers = text.match(/\d+(\.\d+)?/g) ?? [];
+  if (subject === "math" && numbers.length >= 2)
+    keys.push(`${numbers.join(",")}→${a}`);
+  if (subject === "japanese") keys.push(`→${a}`);
+  return keys;
+}
+
+/** 日本語の文字の表（Shift_JIS）にある漢字。中国語の簡体字や、文字化けを見分ける */
+const JAPANESE_HAN = (() => {
+  const decoder = new TextDecoder("shift_jis");
+  const set = new Set<string>();
+  for (let hi = 0x81; hi <= 0xfc; hi++)
+    for (let lo = 0x40; lo <= 0xfc; lo++)
+      for (const c of decoder.decode(new Uint8Array([hi, lo]))) set.add(c);
+  return set;
+})();
+const isGarbled = (s: string) =>
+  s.includes("\uFFFD") ||
+  (s.match(/\p{Script=Han}/gu) ?? []).some((c) => !JAPANESE_HAN.has(c));
+
+/** 「x = 6」の「x =」を外す（方程式の答えは数だけで比べる） */
+const bareNumber = (s: string) =>
+  s.normalize("NFKC").replace(/^\s*[a-z]\s*=\s*/i, "");
+
 /** 検証役の答えが、作った側の答えと同じか */
 function sameAnswer(p: ProblemDraft, solved: string): boolean {
   if (!solved.trim()) return false;
   const f = p.format;
   switch (f.kind) {
     case "numeric":
-      return gradeNumber(solved, p.answer, { unit: f.unit });
+      return gradeNumber(bareNumber(solved), p.answer, { unit: f.unit });
     case "choice":
       return (
         f.options.some((o) => normalizeText(o) === normalizeText(solved)) &&
@@ -106,7 +148,9 @@ function sameAnswer(p: ProblemDraft, solved: string): boolean {
     case "ordering":
       return normalizeWords(solved) === normalizeWords(p.answer);
     case "text":
-      return gradeLocally(p, { kind: "text", value: solved }) === "correct";
+      // 別の書き方の一覧（acceptable）とだけ合うときは、画面に出す答えのほうが
+      // 間違っていることがあるため、通さない
+      return normalizeText(solved) === normalizeText(p.answer);
     case "self-check":
       return normalizeText(solved) === normalizeText(p.answer);
   }
@@ -121,9 +165,11 @@ export async function* runPipeline(
   const roles = ROLES[input.mode];
   const seen = [...input.avoid];
   // 元の問題・前に出した問題・この回で作った問題と、同じものは出さない
-  const used = new Set(
-    [input.analysis.question, ...input.avoid].map(promptKey),
-  );
+  const { subject, question, correctAnswer } = input.analysis;
+  const used = new Set([
+    ...sameProblemKeys(subject, question, correctAnswer),
+    ...input.avoid.map(promptKey),
+  ]);
   const missing = [...roles];
   let verified = 0;
   let rejected = 0;
@@ -211,18 +257,26 @@ export async function* runPipeline(
     };
     const passed: ProblemRole[] = [];
     try {
-      for await (const { value, usage } of provider.generateCounterProblems(
-        request,
-        ctx,
-      )) {
+      for await (const {
+        value: made,
+        usage,
+      } of provider.generateCounterProblems(request, ctx)) {
         hooks.onUsage?.("generate", usage);
+        const value =
+          made.format.kind === "numeric"
+            ? { ...made, answer: bareNumber(made.answer) }
+            : made;
         seen.push(value.prompt);
-        const key = promptKey(value.prompt);
-        if (used.has(key)) {
+        if (isGarbled(visibleText(value))) {
+          reject("garbled");
+          continue;
+        }
+        const keys = sameProblemKeys(subject, value.prompt, value.answer);
+        if (keys.some((k) => used.has(k))) {
           reject("duplicate");
           continue;
         }
-        used.add(key);
+        for (const k of keys) used.add(k);
         const ok = await verify(value, usage.model, round);
         if (ok) {
           verified++;

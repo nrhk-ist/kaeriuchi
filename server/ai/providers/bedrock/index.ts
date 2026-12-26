@@ -252,6 +252,11 @@ export function createBedrockProvider(
           },
         };
       }
+      ctx.onInvalid?.(
+        `${role}:${res.stopReason ?? "?"}:${parsed.error.issues
+          .map((i) => `${i.path.join(".") || "(全体)"}=${i.code}`)
+          .join("+")}`,
+      );
       lastError = new InvalidOutputError(
         res.stopReason === "max_tokens"
           ? `AI の出力が長すぎて、途中で切れました（${prompt.id}）`

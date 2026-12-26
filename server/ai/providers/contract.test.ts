@@ -564,3 +564,38 @@ describe("モデルごとの頼み方", () => {
     ).rejects.toThrow(/途中で切れました/);
   });
 });
+
+describe("検証役に正解を見せない", () => {
+  it.each([
+    { kind: "text" as const, acceptable: ["ひみつの答え"] },
+    { kind: "self-check" as const, model: "ひみつの答え" },
+  ])("$kind：正解の書いてある項目を渡さない", async (format) => {
+    bedrockMock.reset();
+    bedrockMock
+      .on(ConverseCommand)
+      .resolves(toolResponse({ answer: "x", appropriate: true }));
+    const { answer: _a, explanation: _e, ...rest } = problem;
+    await bedrockWith(NOVA).solve(
+      { problem: { ...rest, format, hints: ["ひみつの答え"] }, grade: "e5" },
+      ctx,
+    );
+    const { input } = bedrockMock.commandCalls(ConverseCommand)[0].args[0];
+    expect(JSON.stringify([input.messages, input.system])).not.toContain(
+      "ひみつの答え",
+    );
+  });
+
+  it("形が合わないときは、項目の名前だけを知らせる", async () => {
+    bedrockMock.reset();
+    bedrockMock
+      .on(ConverseCommand)
+      .resolvesOnce(toolResponse({ correct: "ひみつ", feedback: "x" }))
+      .resolves(toolResponse({ correct: true, feedback: "x" }));
+    const why: string[] = [];
+    await bedrockWith(NOVA).gradeFreeText(
+      { problem, answer: "x", grade: "e5" },
+      { ...ctx, onInvalid: (w) => why.push(w) },
+    );
+    expect(why).toEqual(["grade:tool_use:correct=invalid_type"]);
+  });
+});
