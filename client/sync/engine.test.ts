@@ -14,12 +14,8 @@ import {
 } from "@/client/store/repo";
 import { MemorySyncStore } from "@/server/sync/memory";
 import { SyncService } from "@/server/sync/service";
-import {
-  getSyncStatus,
-  resetSyncStateForTesting,
-  retryDelay,
-  syncNow,
-} from "./engine";
+import { resetSyncStateForTesting, syncNow } from "./engine";
+import { getSyncStatus, syncNow as lazySyncNow, retryDelay } from "./status";
 
 /** 2台の端末（別々の IndexedDB）が、サーバー（メモリ）を通して記録をやりとりする */
 
@@ -170,6 +166,11 @@ describe("同期（端末）", () => {
     expect(retryDelay(1)).toBe(5_000);
     expect(retryDelay(3)).toBe(20_000);
     expect(retryDelay(20)).toBe(300_000);
+  });
+
+  it("画面から呼ぶ口（本体をあとから読み込む）でも、同じように動く", async () => {
+    use(await device());
+    expect(await lazySyncNow()).toBe("not-linked");
   });
 
   it("アカウントにつないでいない端末は送らない", async () => {

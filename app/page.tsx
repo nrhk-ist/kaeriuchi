@@ -7,7 +7,7 @@ import {
   getGuardian,
   listChildren,
 } from "@/client/store/repo";
-import { isSignedOut } from "@/client/sync/engine";
+import { isSignedOut } from "@/client/sync/status";
 import { Loading } from "@/components/ui";
 import { needsConsent } from "@/domain/consent";
 

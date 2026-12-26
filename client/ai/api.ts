@@ -9,7 +9,7 @@ import type {
 } from "@/shared/problem";
 import { readActiveChild } from "../store/active-child";
 import { getDB } from "../store/db";
-import { syncNow } from "../sync/engine";
+import { syncNow } from "../sync/status";
 
 /**
  * AI の API を呼ぶ（画面から）。

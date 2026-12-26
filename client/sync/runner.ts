@@ -1,5 +1,5 @@
 import { getDB } from "@/client/store/db";
-import { getSyncStatus, retryDelay, syncNow } from "./engine";
+import { retryDelay, syncNow } from "./status";
 
 /**
  * 同期のきっかけ（U8 §4）：起動したとき・画面が前に戻ったとき・変更のあと5秒・オンラインに戻ったとき。
@@ -11,6 +11,8 @@ const AFTER_CHANGE_MS = 5_000;
 export function startSyncLoop(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  /** 続けて失敗した回数（本体を読み込めなかったときも数える） */
+  let failures = 0;
 
   const schedule = (ms: number) => {
     if (stopped) return;
@@ -21,8 +23,8 @@ export function startSyncLoop(): () => void {
   async function run() {
     if (stopped) return;
     const outcome = await syncNow();
-    if (outcome === "failed")
-      schedule(retryDelay((await getSyncStatus()).failures));
+    failures = outcome === "failed" ? failures + 1 : 0;
+    if (failures > 0) schedule(retryDelay(failures));
   }
 
   const onVisible = () => {

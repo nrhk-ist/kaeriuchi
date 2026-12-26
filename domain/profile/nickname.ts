@@ -1,11 +1,7 @@
 export const NICKNAME_MAX = 16;
 
 export type NicknameError =
-  | "empty"
-  | "too-long"
-  | "newline"
-  | "contact-info"
-  | "duplicate";
+  "empty" | "too-long" | "newline" | "contact-info" | "duplicate";
 
 export interface NicknameCheck {
   value: string;

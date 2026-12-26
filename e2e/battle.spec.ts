@@ -130,3 +130,42 @@ test("途中でやめても、つづきから再開できる。3回間違える�
   await page.getByRole("link", { name: "ホームに もどる" }).click();
   await expect(page.getByText("ブンボタッシー（あと いっぽ）")).toBeVisible();
 });
+
+test.describe("結果の画面を読み込めないとき", () => {
+  // Service Worker の保存から返らないようにして、通信の失敗を再現する
+  test.use({ serviceWorkers: "block" });
+
+  test("記録は残し、ホームに もどれる", async ({ page }) => {
+    let blocked = 0;
+    await page.route("**/_next/static/chunks/*.js", async (route) => {
+      const res = await route.fetch();
+      // 結果の画面にだけある言葉で、そのファイルを見分ける
+      if (!(await res.text()).includes("さいしょの まちがい"))
+        return route.fulfill({ response: res });
+      blocked++;
+      return route.abort();
+    });
+    await toHome(page);
+    await enterMistake(page);
+    await page.getByRole("link", { name: "⚔️ たたかう" }).click();
+    await answerNumber(page, "7/10");
+    await page.getByRole("button", { name: "つぎへ" }).click();
+    await page.getByRole("button", { name: "6", exact: true }).click();
+    await page.getByRole("button", { name: "つぎへ" }).click();
+    await answerNumber(page, "5/6");
+    await page.getByRole("button", { name: "けっかを みる" }).click();
+
+    await expect(
+      page.getByRole("heading", { name: "バトルが おわったよ" }),
+    ).toBeVisible();
+    expect(blocked).toBeGreaterThan(0);
+    await expectNoA11yViolations(page);
+    await page.getByRole("link", { name: "ホームに もどる" }).click();
+    await expect(
+      page
+        .locator("section")
+        .filter({ hasText: "まだ たおしていない ミスモン" })
+        .getByText("いまは いないよ"),
+    ).toBeVisible();
+  });
+});

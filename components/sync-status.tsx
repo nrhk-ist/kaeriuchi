@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getSyncStatus, syncNow } from "@/client/sync/engine";
+import { getSyncStatus, syncNow } from "@/client/sync/status";
 import { Button } from "./ui";
 
 type Status = Awaited<ReturnType<typeof getSyncStatus>>;

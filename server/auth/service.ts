@@ -25,11 +25,7 @@ import {
  */
 
 export type AuthErrorCode =
-  | "reauth"
-  | "bad_request"
-  | "invalid"
-  | "rate_limited"
-  | "unauthorized";
+  "reauth" | "bad_request" | "invalid" | "rate_limited" | "unauthorized";
 
 export class AuthError extends Error {
   constructor(readonly code: AuthErrorCode) {

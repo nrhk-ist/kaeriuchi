@@ -235,17 +235,12 @@ describe("β版の構成", () => {
     });
   });
 
-  it.each([
-    "zone",
-    "repo",
-    "network",
-    "mail",
-    "data",
-    "app",
-    "ops",
-  ] as const)("スナップショット：%s", (name) => {
-    expect(t[name].toJSON()).toMatchSnapshot();
-  });
+  it.each(["zone", "repo", "network", "mail", "data", "app", "ops"] as const)(
+    "スナップショット：%s",
+    (name) => {
+      expect(t[name].toJSON()).toMatchSnapshot();
+    },
+  );
 });
 
 describe("本番の構成（出口は VPC エンドポイント・WAF・2台）", () => {

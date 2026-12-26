@@ -7,12 +7,7 @@ import type { Usage } from "./provider";
  */
 
 export type Outcome =
-  | "ok"
-  | "invalid_output"
-  | "timeout"
-  | "error"
-  | "rate_limited"
-  | "rejected";
+  "ok" | "invalid_output" | "timeout" | "error" | "rate_limited" | "rejected";
 
 export interface AiCallLog {
   requestId: string;

@@ -171,16 +171,16 @@ describe("位置情報などのメタデータ（U2-PRIV-1）", () => {
     });
   });
 
-  it.each([
-    "eXIf",
-    "tEXt",
-    "iTXt",
-    "zTXt",
-  ])("PNG に %s があれば受け付けない", (type) => {
-    expect(checkImage(png({ extra: [chunk(type, [1, 2, 3])] }))).toMatchObject({
-      ok: false,
-      error: "metadata",
-      detail: type,
-    });
-  });
+  it.each(["eXIf", "tEXt", "iTXt", "zTXt"])(
+    "PNG に %s があれば受け付けない",
+    (type) => {
+      expect(
+        checkImage(png({ extra: [chunk(type, [1, 2, 3])] })),
+      ).toMatchObject({
+        ok: false,
+        error: "metadata",
+        detail: type,
+      });
+    },
+  );
 });
