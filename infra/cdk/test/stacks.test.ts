@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { parseEnv } from "node:util";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
@@ -310,26 +312,20 @@ describe("β版の構成", () => {
     });
   });
 
-  it("イメージは AWS の中で作る：無料枠のある小さい arm64。ソースは非公開で、1日で消える", () => {
-    t.repo.hasResourceProperties("AWS::CodeBuild::Project", {
-      Environment: Match.objectLike({
-        Type: "ARM_CONTAINER",
-        ComputeType: "BUILD_GENERAL1_SMALL",
-        PrivilegedMode: true,
-      }),
-      TimeoutInMinutes: 30,
+  it("イメージの置き場所の名前は、GitHub のデプロイ用のロールが送れる名前と同じ", () => {
+    t.repo.hasResourceProperties("AWS::ECR::Repository", {
+      RepositoryName: "kaeriuchibeta-app",
     });
-    t.repo.hasResourceProperties("AWS::S3::Bucket", {
-      PublicAccessBlockConfiguration: {
-        BlockPublicAcls: true,
-        BlockPublicPolicy: true,
-        IgnorePublicAcls: true,
-        RestrictPublicBuckets: true,
-      },
-      LifecycleConfiguration: {
-        Rules: [Match.objectLike({ ExpirationInDays: 1, Status: "Enabled" })],
-      },
-    });
+    const role = readFileSync("../aws/github-deploy-role.yaml", "utf8");
+    expect(role).toContain(":repository/kaeriuchibeta-app\n");
+  });
+
+  it("β版のモデルの設定（beta.env）が、設定の確認を通る", () => {
+    const models = parseEnv(readFileSync("beta.env", "utf8"));
+    expect(Object.keys(models).every((k) => k.startsWith("BEDROCK_"))).toBe(
+      true,
+    );
+    expect(() => betaConfigFromEnv({ ...env, ...models })).not.toThrow();
   });
 
   it.each(["zone", "repo", "network", "mail", "data", "app", "ops"] as const)(

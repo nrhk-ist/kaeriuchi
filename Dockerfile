@@ -2,17 +2,15 @@
 # 依存ライブラリ → ビルド → 実行、の3段階
 
 ARG NODE_VERSION=26
-# AWS で作るときは、ECR Public にある同じイメージに替える（infra/cdk/lib/repo.ts）
-ARG NODE_IMAGE=node
 
-FROM ${NODE_IMAGE}:${NODE_VERSION}-slim AS deps
+FROM node:${NODE_VERSION}-slim AS deps
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 # Node.js 25 から corepack が入らなくなったので、package.json の packageManager の版の pnpm を npm で入れる
 RUN npm install -g "$(node -p "require('./package.json').packageManager")" \
  && pnpm install --frozen-lockfile
 
-FROM ${NODE_IMAGE}:${NODE_VERSION}-slim AS build
+FROM node:${NODE_VERSION}-slim AS build
 WORKDIR /app
 COPY package.json ./
 RUN npm install -g "$(node -p "require('./package.json').packageManager")"
@@ -24,7 +22,7 @@ RUN pnpm build
 # RDS の証明書の束（TLS でデータベースの相手を確かめる・U8-PRIV-3）。AWS が公開しているもの
 RUN mkdir -p certs && node -e "fetch('https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem').then(async r=>{if(!r.ok)throw new Error(r.status);const t=await r.text();if(!t.includes('BEGIN CERTIFICATE'))throw new Error('bad bundle');require('fs').writeFileSync('certs/rds-global-bundle.pem',t)})"
 
-FROM ${NODE_IMAGE}:${NODE_VERSION}-slim AS run
+FROM node:${NODE_VERSION}-slim AS run
 WORKDIR /app
 ARG GIT_SHA=dev
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 GIT_SHA=${GIT_SHA}

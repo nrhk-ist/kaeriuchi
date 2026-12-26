@@ -17,7 +17,7 @@ export function buildKaeriuchi(app: App, config: EnvConfig) {
   const n = (s: string) => `${config.name}-${s}`;
 
   const zone = new ZoneStack(app, n("Zone"), config, { env });
-  const repo = new RepoStack(app, n("Repo"), { env });
+  const repo = new RepoStack(app, n("Repo"), config, { env });
   const network = new NetworkStack(app, n("Network"), config, { env });
   const mail = new MailStack(app, n("Mail"), config, zone.zone, { env });
   const data = new DataStack(app, n("Data"), config, network, { env });

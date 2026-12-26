@@ -143,7 +143,7 @@ pnpm eval --provider bedrock --suite generate --model jp.amazon.nova-2-lite-v1:0
 
 1. プレイグラウンドで1回話しかけて、使えることを確かめる
 2. 上の 7 のコマンドに `--model <新しい ID>` を付けて、評価する
-3. よければ `.env.local` と、デプロイのときの `BEDROCK_MODEL_*` を書き換えて、デプロイし直す
+3. よければ `infra/cdk/beta.env`（β版）と `.env.local`（自分の PC）のモデル ID を書き換えて、デプロイし直す
 
 - `jp.` の付いた ID を使う。付いていない Claude の ID は、東京からは呼べない
 - Claude Sonnet 5.6 は、東京からは `global.`（国外で処理されることがある）しかないので使えない。`jp.` が出れば、ID だけで替えられる
